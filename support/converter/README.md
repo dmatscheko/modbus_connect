@@ -105,6 +105,7 @@ support/converter/
 ├── modbus_local_gateway/…-convert.py     # upstream device_configs -> the imported configs
 ├── solax/…-convert.py                    # wills106 solax-modbus plugin -> new SolaX configs
 │                                         #   (X3-Hybrid-G4 / X3-HAC are owned, so skipped)
+├── mbmap/mbmap-convert.py                # mbmap register maps -> untested device files (never bundled)
 └── _common/
     ├── augment.py                # the shared library: DSL, emitter, single writer
     ├── device_folders.json       # upstream basename -> devicedocs <slug>
@@ -115,6 +116,28 @@ support/converter/
 
 The per-device policy and docs live in [`support/devicedocs/<slug>/`](../devicedocs/README.md),
 so nothing is duplicated between the two trees.
+
+## mbmap register maps
+
+[mbmap](https://github.com/nobrega8/mbmap-library) is an open JSON format for the
+register map of one device model. `mbmap/mbmap-convert.py` turns `.mbmap.json`
+files (or a directory of them) into device files, the way the MLG converter's
+unmapped path does: into an output directory, marked `untested: true`, never into
+the bundled `device_configs/`. Use the result as a starting point for
+`<ha_config>/modbus_connect/` or for an owned `device.yaml`.
+
+```bash
+.venv/bin/python support/converter/mbmap/mbmap-convert.py MAP.mbmap.json -o converted
+```
+
+It maps the area, `address_base`, type, `scale`/`offset`, `byte_order`/`word_order`
+(to `swap`), `bit`/`bits` (to `mask`), `enum` (to `map`), `unit` and `group`, and
+chooses the platform from `access`. A writable register without `write_min` and
+`write_max`, or a writable bit field wider than one bit, becomes a read-only
+sensor. A `scale_factor` register and a write-only register outside the coils are
+skipped with a warning. Sentinel values, reference values, firmware ranges,
+identity registers, `parts` and `function_reads` are not read.
+`tests/test_mbmap_convert.py` covers it.
 
 ## Regenerate
 

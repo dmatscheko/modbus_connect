@@ -20,6 +20,12 @@ or spreadsheet from the vendor. It tells you each value's address, table
 (holding, input, coil or discrete), data type and scaling. Without it, a file
 is guesswork — though the scanner in the next step makes guessing a lot easier.
 
+If the device already has a register map in the open
+[mbmap](https://github.com/nobrega8/mbmap-library) format, convert it instead of
+typing the list: `.venv/bin/python support/converter/mbmap/mbmap-convert.py
+MAP.mbmap.json -o converted` writes a first, untested device file to check and
+adjust (see the [converter README](../support/converter/README.md)).
+
 ## 2. Look at the live device
 
 You rarely have to write a file blind. Two tools in this repository talk to
