@@ -41,7 +41,8 @@ device picker during setup and on the device page.
 These files will be removed from the integration in a later version; the
 [imports](importing_devices.md) replace them. A file that one of your devices
 uses is therefore copied to `<config>/modbus_connect/` when the device is set
-up (at the latest at the next start of Home Assistant). From then on that copy
+up (at the latest at the next start of Home Assistant), and a notice under
+**Settings → Repairs** says so. From then on that copy
 is the file in use: it is yours, you can edit it, and an update neither
 changes nor removes it. It also no longer follows changes to the bundled
 file; delete the copy to return to the bundled one while it still exists.

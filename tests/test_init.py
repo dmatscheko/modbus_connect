@@ -1360,4 +1360,31 @@ async def test_setup_keeps_a_used_untested_bundled_file(hass: HomeAssistant) -> 
     user's folder, so the entry survives the file leaving the integration."""
     entry = make_entry(filename="eastron-sdm630.yaml")
     assert await setup_entry(hass, entry, FakeClient({}))
-    assert (Path(hass.config.config_dir) / DOMAIN / "eastron-sdm630.yaml").is_file()
+    copy = Path(hass.config.config_dir) / DOMAIN / "eastron-sdm630.yaml"
+    assert copy.is_file()
+    # the user is told once, with the reason, and confirms the notice away
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, "untested_file_kept_eastron-sdm630.yaml")
+    assert issue is not None and issue.is_fixable and issue.is_persistent
+    assert issue.translation_placeholders == {
+        "title": "Acme X1",
+        "filename": "eastron-sdm630.yaml",
+        "path": str(copy),
+    }
+    from homeassistant.components.repairs import ConfirmRepairFlow
+
+    from custom_components.modbus_connect.repairs import async_create_fix_flow
+
+    assert isinstance(await async_create_fix_flow(hass, issue.issue_id, None), ConfirmRepairFlow)
+    # a reload finds the user's file: no second copy, no second notice
+    ir.async_delete_issue(hass, DOMAIN, issue.issue_id)
+    with patch.object(ModbusBlockClient, "acquire", return_value=FakeClient({})):
+        assert await hass.config_entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done()
+    assert not ir.async_get(hass).issues
+
+
+async def test_setup_on_a_tested_or_user_file_tells_nothing(hass: HomeAssistant) -> None:
+    entry = make_entry()
+    assert await setup_entry(hass, entry, make_client())
+    assert not ir.async_get(hass).issues
+    assert [p.name for p in (Path(hass.config.config_dir) / DOMAIN).glob("*.yaml")] == ["acme_x1.yaml"]

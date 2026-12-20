@@ -254,6 +254,17 @@
     "invalid_device_file": {
       "title": "{title}: device file cannot be loaded",
       "description": "The device file `{filename}` used by **{title}** is invalid, so the device was not set up:\n\n{error}\n\nFix the file (user files live in the `modbus_connect` folder of the Home Assistant configuration directory) or pick another device file with **Reconfigure**, then reload the entry."
+    },
+    "untested_file_kept": {
+      "title": "Device file of {title} copied to your folder",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Device file of {title} copied to your folder",
+            "description": "**{title}** uses the untested device file `{filename}` that came with the integration. Untested device files will be removed from the integration in a later version, and the device would then stop working.\n\nSo the file was copied to `{path}`, and the device uses this copy from now on. Nothing else changed: the entities and their history stay as they are.\n\nThe copy is yours: you can edit it, and an update of the integration neither changes nor removes it. It no longer follows changes to the bundled file.\n\nThere is nothing to do. Submit to close this notice."
+          }
+        }
+      }
     }
   }
 }

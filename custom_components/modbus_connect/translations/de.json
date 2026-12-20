@@ -254,6 +254,17 @@
     "invalid_device_file": {
       "title": "{title}: Gerätedatei kann nicht geladen werden",
       "description": "Die Gerätedatei `{filename}` von **{title}** ist ungültig, daher wurde das Gerät nicht eingerichtet:\n\n{error}\n\nKorrigiere die Datei (eigene Dateien liegen im Ordner `modbus_connect` des Home-Assistant-Konfigurationsverzeichnisses) oder wähle über **Neu konfigurieren** eine andere Gerätedatei und lade den Eintrag dann neu."
+    },
+    "untested_file_kept": {
+      "title": "Gerätedatei von {title} in deinen Ordner kopiert",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Gerätedatei von {title} in deinen Ordner kopiert",
+            "description": "**{title}** verwendet die ungetestete Gerätedatei `{filename}`, die mit der Integration ausgeliefert wurde. Ungetestete Gerätedateien werden in einer späteren Version aus der Integration entfernt, und das Gerät würde dann nicht mehr funktionieren.\n\nDeshalb wurde die Datei nach `{path}` kopiert, und das Gerät verwendet ab jetzt diese Kopie. Sonst hat sich nichts geändert: Die Entitäten und ihr Verlauf bleiben, wie sie sind.\n\nDie Kopie gehört dir: Du kannst sie bearbeiten, und ein Update der Integration ändert oder entfernt sie nicht. Änderungen an der ausgelieferten Datei übernimmt sie nicht mehr.\n\nEs ist nichts zu tun. Mit Absenden schließt du diesen Hinweis."
+          }
+        }
+      }
     }
   }
 }

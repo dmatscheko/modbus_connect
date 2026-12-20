@@ -3,9 +3,15 @@
 Each issue id starts with the config entry id, so one entry's issues are cleared
 together on setup and unload — they describe runtime state (a quarantine resets
 on reload) and are not persisted across restarts.
+
+The one exception is the notice about a copied untested device file: it is
+about a file, not an entry, and it stays (across restarts too) until the user
+confirms it.
 """
 
 from __future__ import annotations
+
+from pathlib import Path
 
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import issue_registry as ir
@@ -68,4 +74,20 @@ def async_report_invalid_device_file(
         severity=ir.IssueSeverity.ERROR,
         translation_key="invalid_device_file",
         translation_placeholders={"title": title, "filename": filename, "error": error},
+    )
+
+
+@callback
+def async_report_untested_file_kept(hass: HomeAssistant, title: str, path: Path) -> None:
+    """A bundled untested device file that a device uses was copied to the
+    user's folder. Said once per file; the user confirms it away."""
+    ir.async_create_issue(
+        hass,
+        DOMAIN,
+        f"untested_file_kept_{path.name}",
+        is_fixable=True,
+        is_persistent=True,
+        severity=ir.IssueSeverity.WARNING,
+        translation_key="untested_file_kept",
+        translation_placeholders={"title": title, "filename": path.name, "path": str(path)},
     )
