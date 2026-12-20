@@ -730,3 +730,23 @@ def test_file_header_without_a_known_location():
     assert "Notes of the converter:" not in lines
     bare, _ = convert([{"name": "A", "area": "holding", "address": 0, "type": "uint16"}])
     assert "  x.mbmap.json." in mbmap.file_header(bare, "x.mbmap.json")
+
+
+def test_text_of_a_map_cannot_leave_the_comment_header():
+    evil = "Evil\nholding:\n  x: {address: 1}\u2028y: 1\x85z: 2\ttab"
+    conversion, _ = convert(
+        [{"name": evil, "area": "holding", "address": 70000, "type": "uint16"},
+         {"name": "Ok", "area": "holding", "address": 0, "type": "uint16"}],
+        vendor="Acme\r\ndevice: {}", model="M\x00odel",
+    )
+    assert conversion.manufacturer == "Acme device: {}"
+    assert conversion.model == "M odel"
+    assert conversion.problems[0].register == "Evil holding: x: {address: 1} y: 1 z: 2 tab"
+    rendered = mbmap.render_yaml(
+        conversion.data, [*mbmap.file_header(conversion, "x.mbmap.json"), "a\nb: 1"]
+    )
+    head = rendered.partition("\n\n")[0]
+    assert all(line.startswith("#") for line in head.splitlines())
+    assert "# a b: 1" in head and "#   - 1 x has an address" in head
+    assert sorted(yaml.safe_load(rendered)) == ["device", "holding"]
+    assert sorted(yaml.safe_load(rendered)["holding"]) == ["ok"]

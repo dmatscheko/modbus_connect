@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from typing import Any
-
 # voluptuous's API-compatible successor, which Home Assistant types its flow
 # schemas against since 2026.10.
+import re
+from typing import Any
+
 import probatio as vol
 from homeassistant.config_entries import (
     ConfigEntry,
@@ -63,7 +64,7 @@ from .const import (
 )
 from .coordinator import resolve_scan_intervals
 from .loader import async_list_devices, async_load_device
-from .mbmap import BUNDLED_DIR, LIBRARY_URL, CatalogEntry, Conversion
+from .mbmap import BUNDLED_DIR, LIBRARY_URL, CatalogEntry, Conversion, one_line
 from .mbmap_library import (
     LibraryError,
     async_fetch_conversion,
@@ -85,6 +86,8 @@ _MBMAP_CHOICE_LABEL = {
 }
 # How many converter notes the import summary shows before it points to the file.
 _MAX_SUMMARY_NOTES = 8
+# Characters Markdown gives a meaning to; escaped in text that comes from a map.
+_MARKDOWN = re.compile(r"[\\`*_\[\]()<>#!|~:]")
 
 CONF_MBMAP_VENDOR = "vendor"
 CONF_MBMAP_MAP = "map"
@@ -471,6 +474,13 @@ class ModbusConnectConfigFlow(ConfigFlow, domain=DOMAIN):
 
     # --- import from the online mbmap library ---------------------------------
 
+    @staticmethod
+    def _plain(text: str) -> str:
+        """Text of a map or of the library's index for a dialog description,
+        which the frontend renders as Markdown: on one line, nothing in it
+        taken as markup (no link, image, emphasis or HTML)."""
+        return _MARKDOWN.sub(r"\\\g<0>", one_line(text))
+
     async def async_step_mbmap_vendor(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
@@ -538,7 +548,7 @@ class ModbusConnectConfigFlow(ConfigFlow, domain=DOMAIN):
                     )
                 }
             ),
-            description_placeholders={"vendor": self._mbmap_vendor},
+            description_placeholders={"vendor": self._plain(self._mbmap_vendor or "")},
             errors=errors,
         )
 
@@ -590,13 +600,13 @@ class ModbusConnectConfigFlow(ConfigFlow, domain=DOMAIN):
             step_id="mbmap_import",
             data_schema=vol.Schema(fields),
             description_placeholders={
-                "device": f"{conversion.manufacturer} {conversion.model}",
-                "status": entry.status,
+                "device": self._plain(f"{conversion.manufacturer} {conversion.model}"),
+                "status": self._plain(entry.status),
                 "registers": str(conversion.registers),
                 "entities": str(conversion.entities),
                 "skipped": str(conversion.skipped),
                 "platforms": ", ".join(f"{n} {p}" for p, n in conversion.platforms.items()),
-                "notes": "".join(f"\n- {note}" for note in notes) or "\n- —",
+                "notes": "".join(f"\n- {self._plain(note)}" for note in notes) or "\n- —",
                 "path": str(path),
                 "backup": f"{path.name}.bak" if exists else "—",
                 "bundled_dir": BUNDLED_DIR,

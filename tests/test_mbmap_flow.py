@@ -136,7 +136,7 @@ async def test_import_a_small_map(hass: HomeAssistant, library) -> None:
     assert (placeholders["entities"], placeholders["registers"], placeholders["skipped"]) == (
         "2", "3", "1")
     assert placeholders["platforms"] == "1 number, 1 sensor"
-    assert "\n- 1 x has an address outside 0-65535 (Broken)" in placeholders["notes"]
+    assert "\n- 1 x has an address outside 0-65535 \\(Broken\\)" in placeholders["notes"]
     assert not result["data_schema"].schema  # a small device has no groups to choose
     assert not path.exists()  # nothing is written before the user confirms
 
@@ -278,3 +278,25 @@ async def test_reconfigure_does_not_offer_the_library(hass: HomeAssistant) -> No
     result = await entry.start_reconfigure_flow(hass)
     choices = next(iter(result["data_schema"].schema.values())).container
     assert MBMAP_CHOICE not in choices
+
+
+async def test_text_of_a_map_is_not_rendered_as_markdown(hass: HomeAssistant, aioclient_mock) -> None:
+    evil = {
+        **SMALL_MAP, "model": "X1 [click](https://evil.example) <img src=x>",
+        "registers": [{"name": "![x](https://evil.example/p.png)\n\n# Big", "area": "holding",
+                       "address": 70000, "type": "uint16"}, *SMALL_MAP["registers"][:1]],
+    }
+    listing = index()
+    listing["maps"][0]["sha256"] = hashlib.sha256(body(evil)).hexdigest()
+    listing["maps"][0]["status"] = "**bold**"
+    aioclient_mock.get(INDEX_URL, content=body(listing))
+    aioclient_mock.get(RAW + SMALL_PATH, content=body(evil))
+    result = await start(hass)
+    result = await step(hass, result, {CONF_MBMAP_VENDOR: "Acme"})
+    result = await step(hass, result, {CONF_MBMAP_MAP: SMALL_PATH})
+    placeholders = result["description_placeholders"]
+    assert placeholders["device"] == (
+        "Acme X1 \\[click\\]\\(https\\://evil.example\\) \\<img src=x\\>")
+    assert placeholders["status"] == "\\*\\*bold\\*\\*"
+    notes = placeholders["notes"]
+    assert notes.count("\n") == 1 and "\\!\\[x\\]\\(https" in notes and "\\# Big" in notes

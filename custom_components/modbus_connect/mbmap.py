@@ -256,8 +256,17 @@ def _decimals(scale: float) -> int | None:
     return places if 0 < places <= 6 else None
 
 
+def one_line(value: str) -> str:
+    """``value`` on one line: line breaks, tabs and other control characters
+    become single spaces. Text of a map is untrusted; a line break in a name
+    must not start a new line in a comment header or in a dialog."""
+    return " ".join("".join(c if c.isprintable() else " " for c in value).split())
+
+
 def _text(value: Any) -> str | None:
-    return value.strip() if isinstance(value, str) and value.strip() else None
+    if not isinstance(value, str):
+        return None
+    return one_line(value) or None
 
 
 # --- the converter -------------------------------------------------------------
@@ -1043,7 +1052,10 @@ def with_default_groups(conversion: Conversion, selected: list[str]) -> dict[str
 def render_yaml(data: dict[str, Any], header: list[str]) -> str:
     """The device file as YAML text, under ``header`` comment lines. ``device:``
     stays the first key (the device picker reads only down to the next one)."""
-    comment = "".join(f"# {line}\n" if line else "#\n" for line in header)
+    # One comment line per header line, whatever the line holds: text from a
+    # map must never leave the comment and become YAML.
+    lines = ["".join(c if c.isprintable() else " " for c in line).rstrip() for line in header]
+    comment = "".join(f"# {line}\n" if line else "#\n" for line in lines)
     body = yaml.safe_dump(
         data, sort_keys=False, allow_unicode=True, default_flow_style=False, width=100
     )
