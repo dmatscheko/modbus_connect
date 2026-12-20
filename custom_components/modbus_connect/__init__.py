@@ -22,7 +22,7 @@ from .const import (
 )
 from .coordinator import ModbusConnectConfigEntry, ModbusConnectCoordinator
 from .issues import async_clear_entry_issues, async_report_invalid_device_file
-from .loader import async_load_device
+from .loader import async_keep_untested, async_load_device
 from .schema import DeviceSchemaError
 
 
@@ -30,6 +30,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ModbusConnectConfigEntry
     """Set up one device (gateway + Modbus device id + device YAML)."""
     # Issues describe this setup's state (a quarantine starts over on reload).
     async_clear_entry_issues(hass, entry.entry_id)
+    await async_keep_untested(hass, entry.data[CONF_FILENAME])
     try:
         device = await async_load_device(hass, entry.data[CONF_FILENAME])
     except DeviceSchemaError as err:

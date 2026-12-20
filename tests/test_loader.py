@@ -118,3 +118,46 @@ async def test_user_file_overrides_builtin(hass: HomeAssistant) -> None:
     (user_dir(hass) / "test.yaml").write_text(GOOD, encoding="utf-8")
     device = await async_load_device(hass, "Test.yaml")  # lookup is case-insensitive
     assert device.manufacturer == "Acme"
+
+
+async def test_a_used_untested_bundled_file_becomes_a_user_file(hass: HomeAssistant) -> None:
+    """Untested files do not stay bundled: the one an entry uses is copied to
+    the user's folder, where the same name overrides the bundled file."""
+    from custom_components.modbus_connect.loader import BUILTIN_DIR, async_keep_untested
+
+    target = user_dir(hass) / "eastron-sdm630.yaml"
+    assert await async_keep_untested(hass, "Eastron-SDM630.yaml") == target
+    text = target.read_text(encoding="utf-8")
+    bundled = (BUILTIN_DIR / "eastron-sdm630.yaml").read_text(encoding="utf-8")
+    assert text.startswith("# Copied to this folder by Modbus Connect") and text.endswith(bundled)
+    assert not list(user_dir(hass).glob("*.part"))
+    # the copy is the file that loads now, and it is still marked untested
+    device = await async_load_device(hass, "eastron-sdm630.yaml")
+    assert device.untested
+    # it is a user file from here on: never copied over again
+    target.write_text(text + "# my edit\n", encoding="utf-8")
+    assert await async_keep_untested(hass, "eastron-sdm630.yaml") is None
+    assert target.read_text(encoding="utf-8").endswith("# my edit\n")
+
+
+async def test_tested_user_and_missing_files_are_not_copied(hass: HomeAssistant) -> None:
+    from custom_components.modbus_connect.loader import async_keep_untested
+
+    (user_dir(hass) / "good.yaml").write_text(GOOD, encoding="utf-8")
+    for name in ("solax-x3-hac.yaml", "good.yaml", "does_not_exist.yaml"):
+        assert await async_keep_untested(hass, name) is None
+    assert not (user_dir(hass) / "solax-x3-hac.yaml").exists()
+
+
+async def test_a_copy_that_fails_leaves_the_bundled_file_in_use(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+) -> None:
+    from unittest.mock import patch
+
+    from custom_components.modbus_connect.loader import async_keep_untested
+
+    with patch("custom_components.modbus_connect.loader.os.replace", side_effect=OSError("full")):
+        assert await async_keep_untested(hass, "eastron-sdm630.yaml") is None
+    assert "Could not copy the untested device file" in caplog.text
+    assert not (user_dir(hass) / "eastron-sdm630.yaml").exists()
+    assert (await async_load_device(hass, "eastron-sdm630.yaml")).untested

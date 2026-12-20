@@ -1353,3 +1353,11 @@ async def test_unload_and_removal_clear_entry_issues(hass: HomeAssistant) -> Non
     )
     assert await hass.config_entries.async_remove(entry.entry_id)
     assert registry.async_get_issue(DOMAIN, stale) is None
+
+
+async def test_setup_keeps_a_used_untested_bundled_file(hass: HomeAssistant) -> None:
+    """Setting up an entry on a bundled untested file copies that file to the
+    user's folder, so the entry survives the file leaving the integration."""
+    entry = make_entry(filename="eastron-sdm630.yaml")
+    assert await setup_entry(hass, entry, FakeClient({}))
+    assert (Path(hass.config.config_dir) / DOMAIN / "eastron-sdm630.yaml").is_file()

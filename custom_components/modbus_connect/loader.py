@@ -8,6 +8,7 @@ their own (or override built-ins by using the same filename) in
 from __future__ import annotations
 
 import logging
+import os
 from collections.abc import Hashable
 from pathlib import Path
 from typing import Any
@@ -146,6 +147,49 @@ def _list_all(hass: HomeAssistant) -> tuple[dict[str, tuple[str, str, bool]], di
             _LOGGER.warning("Skipping device file %s: %s", path, err)
             errors[name] = str(err)
     return devices, errors
+
+
+# First lines of the copy keep_untested makes.
+_KEPT_NOTE = (
+    "# Copied to this folder by Modbus Connect, because a device uses this untested\n"
+    "# file: untested files are leaving the integration, and a file in this folder\n"
+    "# stays. The copy is yours - edit it freely, an update never touches it. The\n"
+    "# lines below say how the bundled file was made; they no longer apply here.\n"
+)
+
+
+def _keep_untested(hass: HomeAssistant, filename: str) -> Path | None:
+    """Copy the bundled file ``filename`` to the user's folder if it declares
+    itself untested; return the copy's path, or None when nothing was copied (a
+    tested file, a file of the user's, no such file). Runs in the executor."""
+    path = _discover(hass).get(filename.lower())
+    if path is None or path.parent != BUILTIN_DIR:
+        return None
+    try:
+        data = yaml.load(_read_device_head(path), Loader=_UniqueKeyLoader)
+        device = data.get("device") if isinstance(data, dict) else None
+        if not isinstance(device, dict) or device.get("untested") is not True:
+            return None
+        target = Path(hass.config.config_dir) / USER_CONFIG_DIR / path.name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        # Written beside the target and renamed, so a half-written file never
+        # overrides the bundled one.
+        partial = target.with_name(f"{target.name}.part")
+        partial.write_text(_KEPT_NOTE + path.read_text(encoding="utf-8"), encoding="utf-8")
+        os.replace(partial, target)
+    except (OSError, UnicodeDecodeError, yaml.YAMLError) as err:
+        # The bundled file still loads; the next setup tries again.
+        _LOGGER.warning("Could not copy the untested device file %s to the user's folder: %s", path, err)
+        return None
+    _LOGGER.info("Copied the untested device file %s to %s", path.name, target)
+    return target
+
+
+async def async_keep_untested(hass: HomeAssistant, filename: str) -> Path | None:
+    """Make a bundled untested device file that an entry uses a file of the
+    user's (same name, so it is the one loaded from now on): untested files do
+    not stay bundled, and the entry must go on working without them."""
+    return await hass.async_add_executor_job(_keep_untested, hass, filename)
 
 
 async def async_load_device(hass: HomeAssistant, filename: str) -> DeviceDef:
