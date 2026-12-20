@@ -82,10 +82,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ModbusConnectConfigEntry
     # deprecated since HA 2026.9, so neither device declares one).
     registry = dr.async_get(hass)
     main_device = registry.async_get_or_create(
-        config_entry_id=entry.entry_id, **coordinator.device_info
+        config_entry_id=entry.entry_id, **coordinator.device_info.as_dict()
     )
     meta_device = registry.async_get_or_create(
-        config_entry_id=entry.entry_id, **coordinator.meta_device_info
+        config_entry_id=entry.entry_id, **coordinator.meta_device_info.as_dict()
     )
     registry.async_update_device(main_device.id, via_device_id=meta_device.id)
     registry.async_update_device(meta_device.id, via_device_id=main_device.id)

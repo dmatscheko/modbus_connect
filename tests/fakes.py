@@ -9,7 +9,7 @@ and read/write recording the coordinator tests need.
 import asyncio
 from typing import Any
 
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.modbus_connect.client import ReadError
 from custom_components.modbus_connect.const import CONF_FILENAME, CONF_SLAVE_ID, DOMAIN

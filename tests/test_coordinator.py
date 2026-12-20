@@ -52,8 +52,8 @@ async def test_device_info_shows_connection(hass, monkeypatch):
     coordinator = await make_coordinator(hass, device, client, monkeypatch, FakeTime())
 
     info = coordinator.device_info
-    assert info["model"] == "X1"
-    assert info["model_id"] == "127.0.0.1:502 · ID 1"
+    assert info.model == "X1"
+    assert info.model_id == "127.0.0.1:502 · ID 1"
 
 
 async def test_device_info_marks_an_untested_device_file(hass, monkeypatch):
@@ -61,7 +61,7 @@ async def test_device_info_marks_an_untested_device_file(hass, monkeypatch):
     (which seeds the default title and entity-ID prefix) stays clean."""
     device = make_device(sensor("a", 0), untested=True)
     coordinator = await make_coordinator(hass, device, FakeClient({0: 1}), monkeypatch, FakeTime())
-    assert coordinator.device_info["model"] == "X1 (untested)"
+    assert coordinator.device_info.model == "X1 (untested)"
     assert device.model == "X1"
 
 
@@ -399,7 +399,7 @@ async def test_group_closure_keeps_device_info_source_polled(hass, monkeypatch):
 
     await coordinator.async_refresh()
     coordinator.apply_device_info()
-    assert coordinator.device_info["sw_version"] == "42"
+    assert coordinator.device_info.sw_version == "42"
 
 
 async def test_hidden_fast_entity_does_not_speed_up_tick(hass, monkeypatch):

@@ -416,9 +416,9 @@ async def test_device_info_rendered_from_registers(hass, monkeypatch):
     coordinator = await setup_info_device(hass, monkeypatch,
                                           {0: 159, 1: 157, 2: 4, 3: 0x534E, 4: 0x3432})
     coordinator.apply_device_info()
-    assert coordinator.device_info["sw_version"] == "DSP 1.59 ARM 1.57"
-    assert coordinator.device_info["hw_version"] == "Gen4"
-    assert coordinator.device_info["serial_number"] == "SN42"
+    assert coordinator.device_info.sw_version == "DSP 1.59 ARM 1.57"
+    assert coordinator.device_info.hw_version == "Gen4"
+    assert coordinator.device_info.serial_number == "SN42"
 
 
 async def test_device_info_skips_unread_register(hass, monkeypatch):
@@ -426,8 +426,8 @@ async def test_device_info_skips_unread_register(hass, monkeypatch):
     coordinator = await setup_info_device(hass, monkeypatch,
                                           {0: 159, 1: 157, 2: 9, 3: 0x534E, 4: 0x3432})
     coordinator.apply_device_info()
-    assert coordinator.device_info["sw_version"] == "DSP 1.59 ARM 1.57"
-    assert "hw_version" not in coordinator.device_info  # None render is not applied
+    assert coordinator.device_info.sw_version == "DSP 1.59 ARM 1.57"
+    assert "hw_version" not in coordinator.device_info.as_dict()  # None render is not applied
 
 
 async def test_solax_hybrid_bundled_device_info(hass, monkeypatch):
@@ -440,9 +440,9 @@ async def test_solax_hybrid_bundled_device_info(hass, monkeypatch):
     coordinator = await make_coordinator(hass, device, FakeClient(regs), monkeypatch, FakeTime())
     await coordinator.async_refresh()
     coordinator.apply_device_info()
-    assert coordinator.device_info["sw_version"] == "DSP 1.59 ARM 1.57"
-    assert coordinator.device_info["hw_version"] == "Gen4"
-    assert coordinator.device_info["serial_number"] == "H34A10IA764696"
+    assert coordinator.device_info.sw_version == "DSP 1.59 ARM 1.57"
+    assert coordinator.device_info.hw_version == "Gen4"
+    assert coordinator.device_info.serial_number == "H34A10IA764696"
 
 
 async def test_solax_hybrid_writable_reads_via_readback(hass, monkeypatch):

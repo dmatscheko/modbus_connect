@@ -1,6 +1,5 @@
-pytest-homeassistant-custom-component
-pymodbus>=3.15.0
-pyserial>=3.5
+pytest-homeassistant
+pymodbus>=3.16.2
 pyyaml
 jsonschema
 ruff

@@ -426,7 +426,7 @@ class ModbusConnectCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             hass,
             _LOGGER,
             config_entry=entry,
-            name=f"{DOMAIN} {self.device_info['name']}",
+            name=f"{DOMAIN} {name}",
             update_interval=timedelta(seconds=self._tick),
             # Skip listener/state updates on cycles where no value changed.
             always_update=False,
@@ -517,7 +517,7 @@ class ModbusConnectCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         async_report_quarantined(
             self.hass,
             self.entry_id,
-            str(self.device_info["name"]),
+            str(self.device_info.name),
             self.device_def.filename,
             defn,
         )
@@ -679,11 +679,11 @@ class ModbusConnectCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         and thus the device registry entry — are created.
         """
         if (v := self._render_info(self.device_def.sw_version)) is not None:
-            self.device_info["sw_version"] = v
+            self.device_info.sw_version = v
         if (v := self._render_info(self.device_def.hw_version)) is not None:
-            self.device_info["hw_version"] = v
+            self.device_info.hw_version = v
         if (v := self._render_info(self.device_def.serial_number)) is not None:
-            self.device_info["serial_number"] = v
+            self.device_info.serial_number = v
 
     def render(
         self, source: str, data: dict[str, Any] | None = None, *, parse_result: bool = True
