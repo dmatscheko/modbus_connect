@@ -164,7 +164,13 @@ automatically.
 
 Modbus Connect is a ground-up rewrite of
 [modbus_local_gateway](https://github.com/timlaing/modbus_local_gateway) by Tim
-Laing — it can be installed side by side with it; the entities are independent
+Laing — it can be installed side by side with it; the integrations are independent
 — and also draws on
 [homeassistant-solax-modbus](https://github.com/wills106/homeassistant-solax-modbus).
+
+The larger online import in the setup dialog reads the
+[mbmap library](https://github.com/nobrega8/mbmap-library) by Afonso Nóbrega, a
+community collection of Modbus register maps released into the public domain
+(CC0).
+
 Released under the [MIT License](LICENSE).
