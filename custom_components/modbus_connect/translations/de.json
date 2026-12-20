@@ -49,7 +49,7 @@
       },
       "import_exists": {
         "title": "Import: Die Gerätedatei existiert bereits",
-        "description": "Du hast bereits eine Gerätedatei dieses Namens:\n\n`{path}`\n\nSie wird nicht ersetzt, weil sie eigene Änderungen enthalten kann. Es wurde nichts gespeichert; das Gerät wird mit der vorhandenen Datei eingerichtet.\n\nWenn du das Gerät stattdessen neu importieren willst, schließe diesen Dialog, benenne die Datei um oder lösche sie, und beginne noch einmal.{failed}"
+        "description": "Du hast bereits eine Gerätedatei dieses Namens:\n\n`{path}`\n\nSie wird nicht ersetzt, weil sie eigene Änderungen enthalten kann. Das Gerät wird mit der vorhandenen Datei eingerichtet.\n\nWenn du das Gerät stattdessen neu importieren willst, schließe diesen Dialog, benenne die Datei um oder lösche sie, und beginne noch einmal.{failed}"
       },
       "connection_type": {
         "title": "Verbindungsart",
