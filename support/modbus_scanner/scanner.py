@@ -1936,7 +1936,7 @@ def list_device_files() -> list[dict[str, str]]:
         if path.stem == "test":
             continue
         try:
-            manufacturer, model = _device_label(path, path.name)
+            manufacturer, model, _untested = _device_label(path, path.name)
         except DeviceSchemaError:
             continue
         out.append({"file": path.name, "label": f"{manufacturer} {model}"})

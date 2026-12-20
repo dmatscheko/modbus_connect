@@ -61,7 +61,7 @@ async def test_list_devices_skips_invalid_files_and_reports_them(
     (directory / "bad_schema.yaml").write_text("device: {}", encoding="utf-8")
 
     devices, errors = await async_list_devices(hass)
-    assert devices["good.yaml"] == ("Acme", "X1")  # read from the device: block only
+    assert devices["good.yaml"] == ("Acme", "X1", False)  # read from the device: block only
     assert "broken.yaml" not in devices
     assert "bad_schema.yaml" not in devices  # device: block lacks manufacturer/model
     # every skipped file gets a one-line reason, always led by its name
@@ -95,7 +95,7 @@ async def test_list_devices_reads_only_the_head(hass: HomeAssistant) -> None:
     )
     (user_dir(hass) / "listable.yaml").write_text(bad_entities, encoding="utf-8")
     devices, errors = await async_list_devices(hass)
-    assert devices["listable.yaml"] == ("Acme", "X9")
+    assert devices["listable.yaml"] == ("Acme", "X9", False)
     assert "listable.yaml" not in errors
     # ...but a full load rejects it
     with pytest.raises(DeviceSchemaError):
@@ -106,12 +106,12 @@ async def test_picker_marks_untested_device_files(hass: HomeAssistant) -> None:
     """The device picker says so when a file declares itself untested — in the
     server's language — and leaves every other file's model alone."""
     devices, _ = await async_list_devices(hass)
-    assert devices["eastron-sdm630.yaml"] == ("Eastron", "SDM-630 (untested)")
-    assert devices["solax-x3-hac.yaml"] == ("SolaX Power", "X3-HAC (11 kW)")
+    assert devices["eastron-sdm630.yaml"] == ("Eastron", "SDM-630 (untested)", True)
+    assert devices["solax-x3-hac.yaml"] == ("SolaX Power", "X3-HAC (11 kW)", False)
 
     hass.config.language = "de"
     devices, _ = await async_list_devices(hass)
-    assert devices["eastron-sdm630.yaml"] == ("Eastron", "SDM-630 (ungetestet)")
+    assert devices["eastron-sdm630.yaml"] == ("Eastron", "SDM-630 (ungetestet)", True)
 
 
 async def test_user_file_overrides_builtin(hass: HomeAssistant) -> None:

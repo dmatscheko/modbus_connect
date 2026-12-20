@@ -103,6 +103,11 @@ _CHOICE_LABELS = {
         "de": "Gerätedatei aus eigenem sources-Ordner erzeugen …",
     },
 }
+# The summary's sentence about a file the import replaces; left out when there is none.
+_BACKUP_NOTE = {
+    "en": " The file of that name that already exists is kept as `{backup}`.",
+    "de": " Die bereits vorhandene Datei dieses Namens bleibt als `{backup}` erhalten.",
+}
 # How many converter notes the import summary shows before it points to the file.
 _MAX_SUMMARY_NOTES = 8
 # Every ASCII punctuation character: Markdown lets each be escaped with a
@@ -117,20 +122,21 @@ CONF_IMPORT_GROUPS = "groups"
 
 
 def _device_schema(
-    devices: dict[str, tuple[str, str]],
+    devices: dict[str, tuple[str, str, bool]],
     defaults: dict[str, Any] | None = None,
     extra: dict[str, str] | None = None,
 ) -> vol.Schema:
-    """The device picker. ``extra`` choices (value -> label) follow the device
-    files: the imports (setup only, not reconfigure)."""
+    """The device picker: first the ``extra`` choices (value -> label; the
+    imports, setup only, not reconfigure), then the tested device files, then
+    the untested ones, each by manufacturer and model."""
     defaults = defaults or {}
-    choices = {
-        name: f"{manufacturer} {model}".strip()
-        for name, (manufacturer, model) in sorted(
-            devices.items(), key=lambda kv: (kv[1][0], kv[1][1])
+    choices = dict(extra or {})
+    choices.update(
+        (name, f"{manufacturer} {model}".strip())
+        for name, (manufacturer, model, _untested) in sorted(
+            devices.items(), key=lambda kv: (kv[1][2], kv[1][0], kv[1][1])
         )
-    }
-    choices.update(extra or {})
+    )
     default_file = defaults.get(CONF_FILENAME)
     return vol.Schema(
         {
@@ -307,7 +313,7 @@ class ModbusConnectConfigFlow(ConfigFlow, domain=DOMAIN):
         self._filename: str = ""
         self._name: str = ""
         self._device: DeviceDef | None = None
-        self._devices: dict[str, tuple[str, str]] | None = None
+        self._devices: dict[str, tuple[str, str, bool]] | None = None
         self._load_errors: dict[str, str] = {}
         # An import (setup only): the source, its list, the chosen vendor, and
         # the import itself until it is saved.
@@ -318,7 +324,7 @@ class ModbusConnectConfigFlow(ConfigFlow, domain=DOMAIN):
         self._import: Import | None = None
         self._map_connection: dict[str, Any] = {}
 
-    async def _list_devices(self) -> dict[str, tuple[str, str]]:
+    async def _list_devices(self) -> dict[str, tuple[str, str, bool]]:
         """Manufacturer/model per device file for the picker, read fast (the
         ``device:`` block only, not the entity map — see async_list_devices). The
         chosen file is loaded in full on selection. Cached across this flow's steps.
@@ -683,7 +689,11 @@ class ModbusConnectConfigFlow(ConfigFlow, domain=DOMAIN):
         rules = "—"
         if built.augmented and built.slug:
             rules = f"sources/{built.slug}/augment.yaml"
-        exists = await self.hass.async_add_executor_job(path.exists)
+        backup = ""
+        if await self.hass.async_add_executor_job(path.exists):
+            language = self.hass.config.language.split("-")[0].lower()
+            note = _BACKUP_NOTE.get(language, _BACKUP_NOTE["en"])
+            backup = note.format(backup=f"{path.name}.bak")
         entry = self._import_entry
         return self.async_show_form(
             step_id="import_save",
@@ -699,7 +709,7 @@ class ModbusConnectConfigFlow(ConfigFlow, domain=DOMAIN):
                 "platforms": ", ".join(f"{n} {p}" for p, n in figures["platforms"].items()),
                 "notes": "".join(f"\n- {self._plain(note)}" for note in notes) or "\n- —",
                 "path": str(path),
-                "backup": f"{path.name}.bak" if exists else "—",
+                "backup": backup,
                 "bundled_dir": BUNDLED_DIR,
             },
             errors=errors,

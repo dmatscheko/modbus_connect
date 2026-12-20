@@ -44,7 +44,8 @@ setting takes 0 to 65535.
 
 Add the integration as usual (**Settings → Devices & services → Add
 integration → Modbus Connect**). In the first step, open the device list. Its
-last entries are the imports:
+first entries are the imports; the tested device files follow, then the
+untested ones:
 
 - *More devices: import from the mbmap library (online) …*
 - *More devices: import from modbus_local_gateway (online) …*

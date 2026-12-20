@@ -100,7 +100,7 @@ Add integration → Modbus Connect**, or click
 
 1. **Device type** — pick the definition that matches your hardware and give
    the device a name. Entries marked *(untested)* are
-   [unverified conversions](#supported-devices). The last entries of the list
+   [unverified conversions](#supported-devices). The first entries of the list
    [import a device](docs/importing_devices.md) that is not listed.
 2. **Connection type** — *Network* (Modbus TCP, or RTU over TCP for transparent
    bridges) or *Serial port* (an adapter attached to the Home Assistant

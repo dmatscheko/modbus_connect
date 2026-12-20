@@ -110,8 +110,8 @@ def _read_device_head(path: Path) -> str:
     return "".join(lines)
 
 
-def _device_label(path: Path, filename: str, language: str = "en") -> tuple[str, str]:
-    """``(manufacturer, model)`` read from just the ``device:`` block — no entity
+def _device_label(path: Path, filename: str, language: str = "en") -> tuple[str, str, bool]:
+    """``(manufacturer, model, untested)`` read from just the ``device:`` block — no entity
     parse, no schema validation (that happens on selection via async_load_device).
     The model of a file that declares itself ``untested`` says so (display_model).
     Raises DeviceSchemaError if the block is unreadable or lacks either field.
@@ -128,15 +128,16 @@ def _device_label(path: Path, filename: str, language: str = "en") -> tuple[str,
     if not isinstance(device, dict) or not device.get("manufacturer") or not device.get("model"):
         raise DeviceSchemaError(f"{filename}: device.manufacturer and device.model are required")
     untested = device.get("untested") is True
-    return str(device["manufacturer"]), display_model(str(device["model"]), untested, language)
+    model = display_model(str(device["model"]), untested, language)
+    return str(device["manufacturer"]), model, untested
 
 
-def _list_all(hass: HomeAssistant) -> tuple[dict[str, tuple[str, str]], dict[str, str]]:
+def _list_all(hass: HomeAssistant) -> tuple[dict[str, tuple[str, str, bool]], dict[str, str]]:
     """Discover every device file and read just its manufacturer/model, in one
-    executor job. Returns filename -> (manufacturer, model), plus filename -> reason
+    executor job. Returns filename -> (manufacturer, model, untested), plus filename -> reason
     for files whose ``device:`` block is missing/unreadable (kept out of the picker).
     """
-    devices: dict[str, tuple[str, str]] = {}
+    devices: dict[str, tuple[str, str, bool]] = {}
     errors: dict[str, str] = {}
     for name, path in _discover(hass).items():
         try:
@@ -154,8 +155,8 @@ async def async_load_device(hass: HomeAssistant, filename: str) -> DeviceDef:
 
 async def async_list_devices(
     hass: HomeAssistant,
-) -> tuple[dict[str, tuple[str, str]], dict[str, str]]:
-    """Fast picker data: filename -> (manufacturer, model), read from each file's
+) -> tuple[dict[str, tuple[str, str, bool]], dict[str, str]]:
+    """Fast picker data: filename -> (manufacturer, model, untested), read from each file's
     ``device:`` block only — never its entity map. The full parse + validation of
     the chosen file happens on selection via :func:`async_load_device`.
 

@@ -106,11 +106,18 @@ def options(result, field) -> list[tuple[str, str]]:
     return [(o["value"], o["label"]) for o in selector.config["options"]]
 
 
-async def test_picker_offers_the_imports_last(hass: HomeAssistant) -> None:
+async def test_picker_offers_the_imports_first(hass: HomeAssistant) -> None:
     result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
     choices = next(iter(result["data_schema"].schema.values())).container
     # no sources folder of the user's own: nothing to build locally
-    assert list(choices)[-2:] == [MBMAP_CHOICE, MLG_CHOICE]
+    assert list(choices)[:2] == [MBMAP_CHOICE, MLG_CHOICE]
+    # then the tested device files, then the untested ones, each in order
+    labels = list(choices.values())[2:]
+    untested = ["(untested)" in label for label in labels]
+    assert untested == sorted(untested) and True in untested and False in untested
+    first = untested.index(True)
+    assert labels[:first] == sorted(labels[:first])
+    assert labels[first:] == sorted(labels[first:])
     assert choices[MBMAP_CHOICE].startswith("More devices: import from the mbmap library")
     assert choices[MLG_CHOICE].startswith("More devices: import from modbus_local_gateway")
     # the sources folders are never offered as device files
@@ -143,7 +150,7 @@ async def test_import_a_small_map(hass: HomeAssistant, library) -> None:
     placeholders = result["description_placeholders"]
     assert placeholders["path"] == str(path)
     assert placeholders["bundled_dir"] == "custom_components/modbus_connect/device_configs/"
-    assert placeholders["backup"] == "—"
+    assert placeholders["backup"] == ""  # no sentence about a file that is not there
     assert (placeholders["entities"], placeholders["registers"], placeholders["skipped"]) == (
         "2", "3", "1")
     assert placeholders["platforms"] == "1 number, 1 sensor"
@@ -219,7 +226,7 @@ async def test_an_existing_file_is_kept_as_a_backup(hass: HomeAssistant, library
     assert result["step_id"] == "import_vendor"
     result = await step(hass, result, {CONF_IMPORT_VENDOR: "Acme"})
     result = await step(hass, result, {CONF_IMPORT_FILE: SMALL_PATH})
-    assert result["description_placeholders"]["backup"] == "mbmap-acme-x-1.yaml.bak"
+    assert "`mbmap-acme-x-1.yaml.bak`" in result["description_placeholders"]["backup"]
     result = await step(hass, result, {})
     assert result["type"] is FlowResultType.MENU
     assert (directory / "mbmap-acme-x-1.yaml.bak").read_text(encoding="utf-8") == "my own edits\n"
@@ -498,7 +505,7 @@ async def test_build_from_the_users_own_sources(hass: HomeAssistant) -> None:
 
     result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
     choices = next(iter(result["data_schema"].schema.values())).container
-    assert list(choices)[-1] == LOCAL_CHOICE
+    assert list(choices)[:3] == [MBMAP_CHOICE, MLG_CHOICE, LOCAL_CHOICE]
     result = await step(hass, result, {CONF_FILENAME: LOCAL_CHOICE, CONF_NAME: "Mine"})
     assert result["step_id"] == "import_local"
     assert result["description_placeholders"]["folder"] == str(sources)
