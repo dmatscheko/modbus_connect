@@ -642,9 +642,9 @@ class ModbusConnectConfigFlow(ConfigFlow, domain=DOMAIN):
         the one used (import_exists)."""
         assert self._import is not None
         pending = self._import
-        conversion, built, path = pending.conversion, pending.built, pending.path
+        conversion = pending.conversion
         errors: dict[str, str] = {}
-        if user_input is None and await self.hass.async_add_executor_job(path.exists):
+        if user_input is None and await self.hass.async_add_executor_job(pending.path.exists):
             return await self.async_step_import_exists()
         if user_input is not None:
             try:
@@ -662,12 +662,24 @@ class ModbusConnectConfigFlow(ConfigFlow, domain=DOMAIN):
                     return await self.async_step_connection_type()
                 errors["base"] = error  # pragma: no cover - the file was validated
 
-        fields: dict[Any, Any] = {}
-        # A file with rules of its own (an augment.yaml) brings its groups along.
-        if conversion is not None and conversion.groups and not built.augmented:
-            fields[
-                vol.Optional(CONF_IMPORT_GROUPS, default=list(conversion.default_groups))
-            ] = SelectSelector(
+        return self.async_show_form(
+            step_id="import_save",
+            data_schema=vol.Schema(self._import_group_fields(pending)),
+            description_placeholders=self._import_placeholders(pending),
+            errors=errors,
+        )
+
+    @staticmethod
+    def _import_group_fields(pending: Import) -> dict[Any, Any]:
+        """The choice of the groups that start enabled. A file with rules of
+        its own (an augment.yaml) brings its groups along, so it has none."""
+        conversion = pending.conversion
+        if conversion is None or not conversion.groups or pending.built.augmented:
+            return {}
+        return {
+            vol.Optional(
+                CONF_IMPORT_GROUPS, default=list(conversion.default_groups)
+            ): SelectSelector(
                 SelectSelectorConfig(
                     options=[
                         SelectOptionDict(value=g.key, label=f"{g.label} ({g.entities})")
@@ -678,6 +690,11 @@ class ModbusConnectConfigFlow(ConfigFlow, domain=DOMAIN):
                     sort=False,
                 )
             )
+        }
+
+    def _import_placeholders(self, pending: Import) -> dict[str, str]:
+        """What the summary of an import says about it."""
+        built = pending.built
         figures = summary(pending)
         notes = figures["notes"][:_MAX_SUMMARY_NOTES]
         if len(figures["notes"]) > len(notes):
@@ -691,24 +708,19 @@ class ModbusConnectConfigFlow(ConfigFlow, domain=DOMAIN):
         if built.augmented and built.slug:
             rules = f"sources/{built.slug}/augment.yaml"
         entry = self._import_entry
-        return self.async_show_form(
-            step_id="import_save",
-            data_schema=vol.Schema(fields),
-            description_placeholders={
-                "device": self._plain(f"{device.get('manufacturer', '')} {device.get('model', '')}"),
-                "origin": self._plain(origin),
-                "status": self._plain(entry.status) if entry and entry.status else "—",
-                "rules": self._plain(rules),
-                "registers": str(figures["registers"]),
-                "entities": str(figures["entities"]),
-                "skipped": str(figures["skipped"]),
-                "platforms": ", ".join(f"{n} {p}" for p, n in figures["platforms"].items()),
-                "notes": "".join(f"\n- {self._plain(note)}" for note in notes) or "\n- —",
-                "path": str(path),
-                "bundled_dir": BUNDLED_DIR,
-            },
-            errors=errors,
-        )
+        return {
+            "device": self._plain(f"{device.get('manufacturer', '')} {device.get('model', '')}"),
+            "origin": self._plain(origin),
+            "status": self._plain(entry.status) if entry and entry.status else "—",
+            "rules": self._plain(rules),
+            "registers": str(figures["registers"]),
+            "entities": str(figures["entities"]),
+            "skipped": str(figures["skipped"]),
+            "platforms": ", ".join(f"{n} {p}" for p, n in figures["platforms"].items()),
+            "notes": "".join(f"\n- {self._plain(note)}" for note in notes) or "\n- —",
+            "path": str(pending.path),
+            "bundled_dir": BUNDLED_DIR,
+        }
 
     async def async_step_import_exists(
         self, user_input: dict[str, Any] | None = None

@@ -174,12 +174,13 @@ def _convert_uom(old: dict[str, Any], platform: str, filename: str, key: str) ->
     return ha
 
 
-def convert_entity(key: str, old: dict[str, Any], section: str, filename: str) -> dict[str, Any]:
+def _checked_platform(key: str, old: dict[str, Any], section: str, filename: str) -> str:
+    """The entity's platform; SkipEntity when the old integration had none for it."""
     unknown = set(old) - KNOWN_OLD_KEYS
     if unknown:
         warn(filename, f"{key}: dropping unknown keys {sorted(unknown)}")
 
-    platform = old.get("control", SECTION_DEFAULT_PLATFORM[section])
+    platform: str = old.get("control", SECTION_DEFAULT_PLATFORM[section])
     if platform not in SECTION_ALLOWED_CONTROLS[section]:
         raise SkipEntity(
             f"control '{platform}' is not valid for {section} "
@@ -189,62 +190,91 @@ def convert_entity(key: str, old: dict[str, Any], section: str, filename: str) -
         # the old integration created these, but its write path raised on every
         # set attempt (a number rendered as text); nothing faithful to emit
         raise SkipEntity("text without 'string: true' was never writable")
-    is_bits = SECTION_TO_TABLE[section] in ("coil", "discrete")
+    return platform
 
-    new: dict[str, Any] = {"address": old["address"]}
 
-    if not is_bits:
-        new.update(_convert_type(old, filename, key))
-        if old.get("sum_scale") is not None:
-            new["sum_scale"] = old["sum_scale"]
-        if old.get("swap"):
-            new["swap"] = old["swap"]
-        mask = _convert_mask(old, old.get("size", 1))
-        if mask is not None:
-            new["mask"] = mask  # emitted as hex by the augment library
-        if old.get("multiplier") is not None:
-            new["multiplier"] = old["multiplier"]
-        if old.get("offset") is not None:
-            new["offset"] = old["offset"]
-        if old.get("map") is not None:
-            new["map"] = old["map"]
-        if old.get("flags") is not None:
-            # old flags were 1-indexed bit numbers; new are standard 0-indexed
-            width = 16 * old.get("size", 1)
-            flags = {}
-            for k, v in old["flags"].items():
-                if not isinstance(k, int) or isinstance(k, bool):
-                    warn(filename, f"{key}: flag bit {k!r} is not an integer, dropped")
-                elif 1 <= k <= width:
-                    flags[k - 1] = v
-                else:
-                    warn(filename, f"{key}: flag bit {k} exceeds the {width}-bit value "
-                                   f"(could never trigger in the old format), dropped")
-            if flags:
-                new["flags"] = flags
+def _convert_flags(old: dict[str, Any], filename: str, key: str) -> dict[int, Any]:
+    """Old flags were 1-indexed bit numbers; new are standard 0-indexed."""
+    width = 16 * old.get("size", 1)
+    flags: dict[int, Any] = {}
+    for k, v in old["flags"].items():
+        if not isinstance(k, int) or isinstance(k, bool):
+            warn(filename, f"{key}: flag bit {k!r} is not an integer, dropped")
+        elif 1 <= k <= width:
+            flags[k - 1] = v
+        else:
+            warn(filename, f"{key}: flag bit {k} exceeds the {width}-bit value "
+                           f"(could never trigger in the old format), dropped")
+    return flags
 
-    # platform specifics ------------------------------------------------------
-    ha: dict[str, Any] = {"platform": platform}
+
+def _word_fields(new: dict[str, Any], old: dict[str, Any], filename: str, key: str) -> None:
+    """Type and conversions of an entity on a word register (not a bit table)."""
+    new.update(_convert_type(old, filename, key))
+    if old.get("sum_scale") is not None:
+        new["sum_scale"] = old["sum_scale"]
+    if old.get("swap"):
+        new["swap"] = old["swap"]
+    mask = _convert_mask(old, old.get("size", 1))
+    if mask is not None:
+        new["mask"] = mask  # emitted as hex by the augment library
+    for name in ("multiplier", "offset", "map"):
+        if old.get(name) is not None:
+            new[name] = old[name]
+    if old.get("flags") is not None:
+        flags = _convert_flags(old, filename, key)
+        if flags:
+            new["flags"] = flags
+
+
+def _on_value(new: dict[str, Any], given: dict[str, Any], is_bits: bool) -> None:
+    """Old semantics: is_on = (value == on), everything else is off. Word
+    registers default to on == 1 (True compares equal to 1) - made explicit so
+    any other value reads as off, exactly as before, instead of "any non-zero
+    is on"."""
+    if "on" in given:
+        new["on_value"] = given["on"]
+    elif not is_bits:
+        new["on_value"] = 1
+
+
+def _number_fields(ha: dict[str, Any], old: dict[str, Any]) -> None:
+    number = old.get("number") or {}
+    if "min" not in number or "max" not in number:
+        # the old integration refuses to create numbers without both
+        raise SkipEntity("number without 'min' and 'max' was never created")
+    ha["min"] = number["min"]
+    ha["max"] = number["max"]
+    if "step" in number:
+        ha["step"] = number["step"]
+    else:
+        # the old integration defaults the step to the multiplier, so a 0.1
+        # scale accepts 0.1 increments (and a 10 scale only multiples of 10,
+        # which is also all the register can represent)
+        mult = old.get("multiplier")
+        if isinstance(mult, (int, float)) and mult > 0 and mult != 1:
+            ha["step"] = mult
+    if isinstance(number.get("mode"), str):
+        ha["mode"] = number["mode"].lower()
+
+
+def _platform_fields(
+    new: dict[str, Any], ha: dict[str, Any], old: dict[str, Any], is_bits: bool,
+    filename: str, key: str,
+) -> None:
+    """What only one platform has: on/off values, options, limits."""
+    platform = ha["platform"]
     if platform == "binary_sensor":
-        # Old semantics: is_on = (value == on), everything else is off; 'off' is
-        # never looked at for binary sensors. Word registers default to on == 1
-        # (True compares equal to 1) — made explicit so any other value reads as
-        # off, exactly as before, instead of "any non-zero is on".
-        if "on" in old:
-            new["on_value"] = old["on"]
-        elif not is_bits:
-            new["on_value"] = 1
+        # 'off' is never looked at for binary sensors.
+        _on_value(new, old, is_bits)
         if "off" in old:
             warn(filename, f"{key}: 'off' is ignored for binary sensors in the old "
                            f"format (anything != on reads as off), dropped")
     elif platform == "switch":
         switch = old.get("switch") or {}
-        # Same reading rule as binary sensors: is_on = (value == on), default 1
-        # on word registers. off_value is the turn-off write payload (default 0).
-        if "on" in switch:
-            new["on_value"] = switch["on"]
-        elif not is_bits:
-            new["on_value"] = 1
+        # Same reading rule as binary sensors. off_value is the turn-off write
+        # payload (default 0).
+        _on_value(new, switch, is_bits)
         if "off" in switch:
             new["off_value"] = switch["off"]
     elif platform == "select":
@@ -253,61 +283,45 @@ def convert_entity(key: str, old: dict[str, Any], section: str, filename: str) -
             raise SkipEntity("select without 'options' cannot be converted")
         new["map"] = options
     elif platform == "number":
-        number = old.get("number") or {}
-        if "min" not in number or "max" not in number:
-            # the old integration refuses to create numbers without both
-            raise SkipEntity("number without 'min' and 'max' was never created")
-        ha["min"] = number["min"]
-        ha["max"] = number["max"]
-        if "step" in number:
-            ha["step"] = number["step"]
-        else:
-            # the old integration defaults the step to the multiplier, so a 0.1
-            # scale accepts 0.1 increments (and a 10 scale only multiples of 10,
-            # which is also all the register can represent)
-            mult = old.get("multiplier")
-            if isinstance(mult, (int, float)) and mult > 0 and mult != 1:
-                ha["step"] = mult
-        if isinstance(number.get("mode"), str):
-            ha["mode"] = number["mode"].lower()
+        _number_fields(ha, old)
 
-    # The old pipeline applies multiplier/offset BEFORE looking a value up in
-    # map/flags (and selects write the mapped key back through the same scaling);
-    # ours maps the raw register value. Fold the scaling into the keys when that
-    # lands on whole register values — otherwise the entity has no faithful
-    # representation.
-    if not is_bits and ("map" in new or "flags" in new):
-        mult = new.get("multiplier") or 1
-        off = new.get("offset") or 0
-        if mult != 1 or off != 0:
-            if "flags" in new:
-                raise SkipEntity(
-                    "flags with multiplier/offset test scaled bit positions; "
-                    "not representable"
-                )
-            folded: dict[int, Any] = {}
-            for k, v in new["map"].items():
-                raw = (k - off) / mult
-                if abs(raw - round(raw)) > 1e-9:
-                    raise SkipEntity(
-                        f"map key {k} is not a whole register value once the "
-                        f"multiplier/offset is removed"
-                    )
-                folded[round(raw)] = v
-            new["map"] = folded
-            new.pop("multiplier", None)
-            new.pop("offset", None)
-            warn(filename, f"{key}: multiplier/offset folded into the map keys "
-                           f"(the old format scales before mapping)")
 
-    if old.get("max_change") is not None:
-        new["max_change"] = old["max_change"]
-    if old.get("never_resets"):
-        new["never_resets"] = True
-    if old.get("scan_interval") is not None:
-        new["scan_interval"] = old["scan_interval"]
+def _fold_scaling(new: dict[str, Any], filename: str, key: str) -> None:
+    """The old pipeline applies multiplier/offset BEFORE looking a value up in
+    map/flags (and selects write the mapped key back through the same scaling);
+    ours maps the raw register value. Fold the scaling into the keys when that
+    lands on whole register values - otherwise the entity has no faithful
+    representation."""
+    if "map" not in new and "flags" not in new:
+        return
+    mult = new.get("multiplier") or 1
+    off = new.get("offset") or 0
+    if mult == 1 and off == 0:
+        return
+    if "flags" in new:
+        raise SkipEntity(
+            "flags with multiplier/offset test scaled bit positions; "
+            "not representable"
+        )
+    folded: dict[int, Any] = {}
+    for k, v in new["map"].items():
+        raw = (k - off) / mult
+        if abs(raw - round(raw)) > 1e-9:
+            raise SkipEntity(
+                f"map key {k} is not a whole register value once the "
+                f"multiplier/offset is removed"
+            )
+        folded[round(raw)] = v
+    new["map"] = folded
+    new.pop("multiplier", None)
+    new.pop("offset", None)
+    warn(filename, f"{key}: multiplier/offset folded into the map keys "
+                   f"(the old format scales before mapping)")
 
-    # ha block ------------------------------------------------------------------
+
+def _ha_fields(ha: dict[str, Any], old: dict[str, Any], filename: str, key: str) -> None:
+    """The entity's Home Assistant block, beyond what its platform set."""
+    platform = ha["platform"]
     if old.get("name"):
         ha["name"] = old["name"]
     ha.update(_convert_uom(old, platform, filename, key))
@@ -332,6 +346,27 @@ def convert_entity(key: str, old: dict[str, Any], section: str, filename: str) -
     if old.get("entity_registry_enabled_default") is not None:
         ha["enabled_by_default"] = old["entity_registry_enabled_default"]
 
+
+def convert_entity(key: str, old: dict[str, Any], section: str, filename: str) -> dict[str, Any]:
+    platform = _checked_platform(key, old, section, filename)
+    is_bits = SECTION_TO_TABLE[section] in ("coil", "discrete")
+
+    new: dict[str, Any] = {"address": old["address"]}
+    if not is_bits:
+        _word_fields(new, old, filename, key)
+    ha: dict[str, Any] = {"platform": platform}
+    _platform_fields(new, ha, old, is_bits, filename, key)
+    if not is_bits:
+        _fold_scaling(new, filename, key)
+
+    if old.get("max_change") is not None:
+        new["max_change"] = old["max_change"]
+    if old.get("never_resets"):
+        new["never_resets"] = True
+    if old.get("scan_interval") is not None:
+        new["scan_interval"] = old["scan_interval"]
+
+    _ha_fields(ha, old, filename, key)
     new["ha"] = ha
     return new
 

@@ -635,6 +635,37 @@ class _Converter:
             lo, hi, declared = type_lo, type_hi, False
         return _tidy(lo), _tidy(hi), declared
 
+    def _number_ha(
+        self, reg: dict[str, Any], name: str, type_name: str, width: int | None,
+        scale: float, offset: float,
+    ) -> tuple[dict[str, Any], float, float]:
+        """The Home Assistant block of a writable number, and its limits."""
+        signed = _TYPES[type_name][1]
+        low, high, declared = self._limits(reg, type_name, width, scale, offset)
+        if not declared:
+            self.note(
+                "is writable without both limits in the map: the range is what its "
+                "data type can hold, so check the device's manual before writing",
+                name,
+            )
+        # A whole number steps by 1, a float by a thousandth, a scaled value by its scale.
+        step: float | int = 1 if signed is not None else 0.001
+        if scale != 1:
+            step = _tidy(abs(scale))
+        ha: dict[str, Any] = {
+            "platform": "number",
+            "entity_category": "config",
+            "min": low,
+            "max": high,
+            "step": step,
+        }
+        if (high - low) / step > _SLIDER_STEPS:
+            ha["mode"] = "box"
+        raw_unit = _text(reg.get("unit"))
+        if raw_unit and raw_unit not in _NO_UNIT:
+            ha["unit_of_measurement"] = _UNIT_ALIASES.get(raw_unit, raw_unit)
+        return ha, low, high
+
     def _numeric(
         self, reg: dict[str, Any], name: str, area: str, address: int, access: str, type_name: str
     ) -> tuple[dict[str, Any], str]:
@@ -678,29 +709,7 @@ class _Converter:
             entity["ha"] = {"platform": "select", "entity_category": "config"}
             return entity, "select"
 
-        low, high, declared = self._limits(reg, type_name, width, scale, offset)
-        if not declared:
-            self.note(
-                "is writable without both limits in the map: the range is what its "
-                "data type can hold, so check the device's manual before writing",
-                name,
-            )
-        # A whole number steps by 1, a float by a thousandth, a scaled value by its scale.
-        step: float | int = 1 if signed is not None else 0.001
-        if scale != 1:
-            step = _tidy(abs(scale))
-        ha: dict[str, Any] = {
-            "platform": "number",
-            "entity_category": "config",
-            "min": low,
-            "max": high,
-            "step": step,
-        }
-        if (high - low) / step > _SLIDER_STEPS:
-            ha["mode"] = "box"
-        raw_unit = _text(reg.get("unit"))
-        if raw_unit and raw_unit not in _NO_UNIT:
-            ha["unit_of_measurement"] = _UNIT_ALIASES.get(raw_unit, raw_unit)
+        ha, low, high = self._number_ha(reg, name, type_name, width, scale, offset)
         if access == "W":
             entity["static_value"] = min(max(0, low), high)
         entity["ha"] = ha
@@ -760,26 +769,32 @@ class _Converter:
 
     # -- the whole file --
 
-    def finish(self) -> Conversion:
+    def _drop_scaled(self, key: str, raw_key: str, name: str, reg: dict[str, Any]) -> None:
+        """Take back a sensor whose scale factor register cannot be used."""
+        template = self.templates.pop(key)
+        self.visible.remove(template)
+        self.platforms["sensor"] -= 1
+        for entities_of_table in self.tables.values():
+            entities_of_table.pop(raw_key, None)
+        self.skipped += 1
+        self.current = reg
+        self.note(
+            "names a scale factor register that the map does not have (or one "
+            "that cannot be an exponent)",
+            name,
+            skipped=True,
+        )
+
+    def _finish_scaled(self) -> None:
+        """Give every sensor with a scale factor register its template, now
+        that all registers are known."""
         for key in list(self.templates):
             template = self.templates[key]
             raw_key, exponent_name, scale, offset, name, reg = template.pop("_pending")
             exponent_key = self.exponent_keys.get(exponent_name)
             if exponent_key is None:
                 # No usable exponent register: the value cannot be scaled.
-                del self.templates[key]
-                self.visible.remove(template)
-                self.platforms["sensor"] -= 1
-                for entities_of_table in self.tables.values():
-                    entities_of_table.pop(raw_key, None)
-                self.skipped += 1
-                self.current = reg
-                self.note(
-                    "names a scale factor register that the map does not have (or one "
-                    "that cannot be an exponent)",
-                    name,
-                    skipped=True,
-                )
+                self._drop_scaled(key, raw_key, name, reg)
                 continue
             value = f"{raw_key} * 10 ** {exponent_key}"
             if scale != 1:
@@ -791,13 +806,9 @@ class _Converter:
                 f"and {exponent_key} | abs <= {_MAX_EXPONENT} else none }}}}"
             )
 
-        entities = len(self.visible)
-        if entities == 0:
-            raise MbmapError("no register of the map could be converted")
-
+    def _device(self, vendor: str, model: str) -> dict[str, Any]:
+        """The ``device:`` block."""
         doc = self.doc
-        vendor = _text(doc.get("vendor")) or "Unknown"
-        model = _text(doc.get("model")) or "Unknown"
         device: dict[str, Any] = {"manufacturer": vendor, "model": model, "untested": True}
         unit_id = parse_int(doc.get("unit_id"))
         if unit_id is not None and 0 <= unit_id <= 255:
@@ -812,7 +823,18 @@ class _Converter:
             device["split_before"] = {
                 table: sorted(addresses) for table, addresses in self.split.items()
             }
+        return device
 
+    def finish(self) -> Conversion:
+        self._finish_scaled()
+        entities = len(self.visible)
+        if entities == 0:
+            raise MbmapError("no register of the map could be converted")
+
+        doc = self.doc
+        vendor = _text(doc.get("vendor")) or "Unknown"
+        model = _text(doc.get("model")) or "Unknown"
+        device = self._device(vendor, model)
         groups, default_groups = self._groups(device)
 
         data: dict[str, Any] = {"device": device}

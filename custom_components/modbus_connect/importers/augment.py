@@ -328,6 +328,46 @@ def _describe_op(op: dict[str, Any]) -> str:
     return f"{verb} where {where!r}"
 
 
+def _apply_add(ir: dict[str, Any], add: dict[str, Any]) -> None:
+    """Insert the entity of an ``add`` op into its table."""
+    new = dict(add)
+    table = new.pop("table", None)
+    after = new.pop("after", None)
+    before = new.pop("before", None)
+    if table not in SECTIONS:
+        raise ValueError(f"add: missing/invalid table {table!r} (one of {SECTIONS})")
+    if "key" not in new:
+        raise ValueError(f"add: entity needs a key ({new!r})")
+    new["_tags"] = set(new.get("_tags", ()))
+    section = ir.setdefault(table, [])
+    if any(e.get("key") == new["key"] for e in section):
+        raise ValueError(f"add: key {new['key']!r} already exists in {table!r}")
+    # Optional positioning: `after`/`before` name an existing key in the same
+    # table so a curated entity lands where it belongs (not just at the end).
+    anchor = after if after is not None else before
+    index = len(section)
+    if anchor is not None:
+        pos = next((i for i, e in enumerate(section) if e.get("key") == anchor), None)
+        if pos is None:
+            raise ValueError(f"add: anchor {anchor!r} not found in {table!r} (adding {new['key']!r})")
+        index = pos + 1 if after is not None else pos
+    section.insert(index, new)
+
+
+def _unset_paths(entity: dict[str, Any], paths: list[Any]) -> None:
+    for path in paths:
+        _unset(entity, path)
+
+
+# What a verb does to one matched entity, given the op's value as a list.
+_ENTITY_VERBS: dict[str, Callable[[dict[str, Any], list[Any]], None]] = {
+    "group": lambda entity, groups: _add_groups(entity, groups),
+    "unset": _unset_paths,
+    "tag": lambda entity, tags: entity.setdefault("_tags", set()).update(tags),
+    "untag": lambda entity, tags: entity.get("_tags", set()).difference_update(tags),
+}
+
+
 def _apply_op(ir: dict[str, Any], op: dict[str, Any]) -> bool:
     """Apply one op; False when its ``where`` matched no entity (the source has
     changed since the rule was written)."""
@@ -337,28 +377,7 @@ def _apply_op(ir: dict[str, Any], op: dict[str, Any]) -> bool:
     if len(verbs) > 1:
         raise ValueError(f"augment op combines {verbs}; split it into one op per verb: {op!r}")
     if "add" in op:
-        new = dict(op["add"])
-        table = new.pop("table", None)
-        after = new.pop("after", None)
-        before = new.pop("before", None)
-        if table not in SECTIONS:
-            raise ValueError(f"add: missing/invalid table {table!r} (one of {SECTIONS})")
-        if "key" not in new:
-            raise ValueError(f"add: entity needs a key ({new!r})")
-        new["_tags"] = set(new.get("_tags", ()))
-        section = ir.setdefault(table, [])
-        if any(e.get("key") == new["key"] for e in section):
-            raise ValueError(f"add: key {new['key']!r} already exists in {table!r}")
-        # Optional positioning: `after`/`before` name an existing key in the same
-        # table so a curated entity lands where it belongs (not just at the end).
-        anchor = after if after is not None else before
-        index = len(section)
-        if anchor is not None:
-            pos = next((i for i, e in enumerate(section) if e.get("key") == anchor), None)
-            if pos is None:
-                raise ValueError(f"add: anchor {anchor!r} not found in {table!r} (adding {new['key']!r})")
-            index = pos + 1 if after is not None else pos
-        section.insert(index, new)
+        _apply_add(ir, op["add"])
         return True
 
     where = op.get("where")
@@ -367,32 +386,16 @@ def _apply_op(ir: dict[str, Any], op: dict[str, Any]) -> bool:
     if where is None and isinstance(op.get("remove"), dict):
         where = op["remove"].get("where")
     matched = [(s, e) for s, e in _iter(ir) if _match(s, e, where)]
-
-    if "remove" in op:
-        for section, entity in matched:
-            ir[section].remove(entity)
-    elif "group" in op:
-        groups = op["group"] if isinstance(op["group"], list) else [op["group"]]
-        for _s, entity in matched:
-            _add_groups(entity, groups)
-    elif "set" in op:
-        for _s, entity in matched:
-            _deep_merge(entity, op["set"])
-    elif "unset" in op:
-        paths = op["unset"] if isinstance(op["unset"], list) else [op["unset"]]
-        for _s, entity in matched:
-            for path in paths:
-                _unset(entity, path)
-    elif "tag" in op:
-        add = op["tag"] if isinstance(op["tag"], list) else [op["tag"]]
-        for _s, entity in matched:
-            entity.setdefault("_tags", set()).update(add)
-    elif "untag" in op:
-        rm = op["untag"] if isinstance(op["untag"], list) else [op["untag"]]
-        for _s, entity in matched:
-            entity.get("_tags", set()).difference_update(rm)
-    else:
+    if not verbs:
         raise ValueError(f"augment op has no known verb (add/remove/set/unset/group/tag/untag): {op!r}")
+    verb = verbs[0]
+    for section, entity in matched:
+        if verb == "remove":
+            ir[section].remove(entity)
+        elif verb == "set":
+            _deep_merge(entity, op["set"])
+        else:
+            _ENTITY_VERBS[verb](entity, _as_list(op[verb]))
     return bool(matched)
 
 
@@ -442,53 +445,33 @@ def _as_list(value: Any) -> list[Any]:
     return value if isinstance(value, list) else [value]
 
 
+# The clauses of a ``where``: does the entity (in its table) pass for the value?
+_CLAUSES: dict[str, Callable[[str, dict[str, Any], Any], bool]] = {
+    "key": lambda _table, e, v: e.get("key", "") in _as_list(v),
+    "not_key": lambda _table, e, v: e.get("key", "") not in _as_list(v),
+    "key_matches": lambda _table, e, v: bool(re.search(v, e.get("key", ""))),
+    "tag": lambda _table, e, v: v in _tags(e),
+    "tag_any": lambda _table, e, v: bool(set(_as_list(v)) & _tags(e)),
+    "tag_all": lambda _table, e, v: set(_as_list(v)) <= _tags(e),
+    "not_tag": lambda _table, e, v: not set(_as_list(v)) & _tags(e),
+    "tag_prefix": lambda _table, e, v: any(t.startswith(p) for p in _as_list(v) for t in _tags(e)),
+    "tag_matches": lambda _table, e, v: any(re.search(v, t) for t in _tags(e)),
+    "raw_name_matches": lambda _table, e, v: bool(re.search(v, _raw_name(e), re.I)),
+    "table": lambda table, _e, v: table in _as_list(v),
+    "platform": lambda _table, e, v: (e.get("ha") or {}).get("platform") in _as_list(v),
+    "missing_group": lambda _table, e, v: bool(e.get("groups")) != bool(v),
+}
+
+
 def _match(section: str, entity: dict[str, Any], where: dict[str, Any] | None) -> bool:
     if not where:
         return True
-    tags = _tags(entity)
-    key = entity.get("key", "")
     for clause, value in where.items():
-        if clause == "key":
-            if key not in _as_list(value):
-                return False
-        elif clause == "not_key":
-            if key in _as_list(value):
-                return False
-        elif clause == "key_matches":
-            if not re.search(value, key):
-                return False
-        elif clause == "tag":
-            if value not in tags:
-                return False
-        elif clause == "tag_any":
-            if not (set(_as_list(value)) & tags):
-                return False
-        elif clause == "tag_all":
-            if not set(_as_list(value)) <= tags:
-                return False
-        elif clause == "not_tag":
-            if set(_as_list(value)) & tags:
-                return False
-        elif clause == "tag_prefix":
-            if not any(t.startswith(p) for p in _as_list(value) for t in tags):
-                return False
-        elif clause == "tag_matches":
-            if not any(re.search(value, t) for t in tags):
-                return False
-        elif clause == "raw_name_matches":
-            if not re.search(value, _raw_name(entity), re.I):
-                return False
-        elif clause == "table":
-            if section not in _as_list(value):
-                return False
-        elif clause == "platform":
-            if (entity.get("ha") or {}).get("platform") not in _as_list(value):
-                return False
-        elif clause == "missing_group":
-            if bool(entity.get("groups")) == bool(value):
-                return False
-        else:
+        test = _CLAUSES.get(clause)
+        if test is None:
             raise ValueError(f"where: unknown clause {clause!r}")
+        if not test(section, entity, value):
+            return False
     return True
 
 
@@ -499,6 +482,47 @@ def _is_empty(value: Any) -> bool:
     return value is None or (isinstance(value, (list, tuple, dict)) and len(value) == 0)
 
 
+def _float_str(value: float) -> str:
+    text = repr(value)
+    # YAML's float syntax needs a dot in the mantissa and a signed exponent;
+    # repr(1e-05) == '1e-05' would load back as a *string*.
+    if "e" in text:
+        mantissa, _, exponent = text.partition("e")
+        if "." not in mantissa:
+            mantissa += ".0"
+        if exponent[0] not in "+-":
+            exponent = "+" + exponent
+        text = f"{mantissa}e{exponent}"
+    return text
+
+
+_ESCAPES = {'"': '\\"', "\\": "\\\\", "\n": "\\n", "\t": "\\t"}
+
+
+def _escaped_char(c: str) -> str:
+    if c.isprintable() and c not in '"\\':
+        return c
+    if c in _ESCAPES:
+        return _ESCAPES[c]
+    if ord(c) < 0x100:
+        return f"\\x{ord(c):02x}"
+    if ord(c) < 0x10000:
+        return f"\\u{ord(c):04x}"
+    return f"\\U{ord(c):08x}"
+
+
+def _needs_quotes(text: str) -> bool:
+    """Would the bare token load as something other than this text?"""
+    return (
+        text == ""
+        or any(c in text for c in ":#%°'\"\\{}[],&*!|>@`")
+        or text[0] in "-+. ?=<~"
+        or text[-1] == " "
+        or text[0].isdigit()
+        or text.lower() in ("null", "true", "false", "yes", "no", "on", "off", "~")
+    )
+
+
 def yaml_str(value: Any) -> str:
     """Scalar -> YAML text, quoting only when a bare token would misparse."""
     if value is None:
@@ -506,38 +530,14 @@ def yaml_str(value: Any) -> str:
     if isinstance(value, bool):
         return "true" if value else "false"
     if isinstance(value, float):
-        text = repr(value)
-        # YAML's float syntax needs a dot in the mantissa and a signed exponent;
-        # repr(1e-05) == '1e-05' would load back as a *string*.
-        if "e" in text:
-            mantissa, _, exponent = text.partition("e")
-            if "." not in mantissa:
-                mantissa += ".0"
-            if exponent[0] not in "+-":
-                exponent = "+" + exponent
-            text = f"{mantissa}e{exponent}"
-        return text
+        return _float_str(value)
     if isinstance(value, int):
         return str(value)
     text = str(value)
     if not text.isprintable():
         # Control characters and line or paragraph separators would end the line.
-        escaped = "".join(
-            c if c.isprintable() and c not in '"\\'
-            else {'"': '\\"', "\\": "\\\\", "\n": "\\n", "\t": "\\t"}.get(c)
-            or (f"\\x{ord(c):02x}" if ord(c) < 0x100 else
-                f"\\u{ord(c):04x}" if ord(c) < 0x10000 else f"\\U{ord(c):08x}")
-            for c in text
-        )
-        return f'"{escaped}"'
-    if (
-        text == ""
-        or any(c in text for c in ":#%°'\"\\{}[],&*!|>@`")
-        or text[0] in "-+. ?=<~"
-        or text[-1] == " "
-        or text[0].isdigit()
-        or text.lower() in ("null", "true", "false", "yes", "no", "on", "off", "~")
-    ):
+        return '"' + "".join(_escaped_char(c) for c in text) + '"'
+    if _needs_quotes(text):
         return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
     return text
 
@@ -554,30 +554,38 @@ def _emit_inline_list(values: Iterable[Any]) -> str:
     return "[" + ", ".join(yaml_str(v) for v in values) + "]"
 
 
+def _emit_dict(buf: io.StringIO, indent: str, label: str, value: dict[Any, Any]) -> None:
+    clean = {k: v for k, v in value.items() if not str(k).startswith("_") and not _is_empty(v)}
+    if not clean:
+        buf.write(f"{indent}{label}: {{}}\n")
+        return
+    buf.write(f"{indent}{label}:\n")
+    for k, v in clean.items():
+        _emit_value(buf, indent + "  ", k, v)
+
+
+def _emit_list(buf: io.StringIO, indent: str, label: str, value: list[Any]) -> None:
+    if all(not isinstance(v, (dict, list)) for v in value) and len(_emit_inline_list(value)) <= 70:
+        buf.write(f"{indent}{label}: {_emit_inline_list(value)}\n")
+        return
+    buf.write(f"{indent}{label}:\n")
+    for item in value:
+        if isinstance(item, dict):
+            buf.write(f"{indent}  -\n")
+            for k, v in item.items():
+                _emit_value(buf, indent + "    ", k, v)
+        else:
+            buf.write(f"{indent}  - {yaml_str(item)}\n")
+
+
 def _emit_value(buf: io.StringIO, indent: str, key: Any, value: Any) -> None:
     """Emit ``key: value`` at ``indent`` for a device/ha/template field (block dicts,
     inline scalar lists, literal block scalars for multi-line Jinja)."""
     label = _emit_key(key)
     if isinstance(value, dict):
-        clean = {k: v for k, v in value.items() if not str(k).startswith("_") and not _is_empty(v)}
-        if not clean:
-            buf.write(f"{indent}{label}: {{}}\n")
-            return
-        buf.write(f"{indent}{label}:\n")
-        for k, v in clean.items():
-            _emit_value(buf, indent + "  ", k, v)
+        _emit_dict(buf, indent, label, value)
     elif isinstance(value, list):
-        if all(not isinstance(v, (dict, list)) for v in value) and len(_emit_inline_list(value)) <= 70:
-            buf.write(f"{indent}{label}: {_emit_inline_list(value)}\n")
-        else:
-            buf.write(f"{indent}{label}:\n")
-            for item in value:
-                if isinstance(item, dict):
-                    buf.write(f"{indent}  -\n")
-                    for k, v in item.items():
-                        _emit_value(buf, indent + "    ", k, v)
-                else:
-                    buf.write(f"{indent}  - {yaml_str(item)}\n")
+        _emit_list(buf, indent, label, value)
     elif isinstance(value, str) and "\n" in value:
         buf.write(f"{indent}{label}: |-\n")
         for line in value.rstrip("\n").split("\n"):
