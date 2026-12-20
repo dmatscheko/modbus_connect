@@ -264,7 +264,8 @@ look:
 | --- | --- |
 | `--online` | fetch the files from the source's repository instead of reading inputs |
 | `--ref REF` | with `--online`: the branch or commit to fetch |
-| `-o DIR` | write the device files into this directory |
+| `-o DIR` | write the device files into this directory. A file that already exists there is left as it is and named in the output |
+| `--overwrite` | replace files that exist in the `-o` directory, and the `--report` file |
 | `--sources DIR` | a `sources` directory of your own; its folders replace bundled ones of the same name |
 | `--check` | report files and registers that do not convert |
 | `--changed` | with `--check`: also list registers that were converted differently from what the source says |

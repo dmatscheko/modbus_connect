@@ -68,6 +68,30 @@ def test_convert_one_file(library: Path, tmp_path: Path) -> None:
     assert [p.name for p in out.iterdir()] == ["mbmap-acme-x-1.yaml"]
 
 
+def test_an_existing_file_is_only_replaced_on_request(library: Path, tmp_path: Path, capsys) -> None:
+    out = tmp_path / "out"
+    out.mkdir()
+    target = out / "mbmap-acme-x-1.yaml"
+    target.write_text("my own edits\n", encoding="utf-8")
+    report = tmp_path / "report.txt"
+    report.write_text("kept\n", encoding="utf-8")
+    one = str(library / "acme" / "x-1.mbmap.json")
+
+    assert cli.main([one, "-o", str(out)]) == 1
+    captured = capsys.readouterr()
+    assert "0 device file(s) written" in captured.out
+    assert f"1 file(s) exist and were NOT written (--overwrite replaces them):\n  {target}" in captured.err
+    assert target.read_text(encoding="utf-8") == "my own edits\n"
+
+    assert cli.main([one, "--check", "--report", str(report)]) == 1
+    assert "exists and was NOT written" in capsys.readouterr().err
+    assert report.read_text(encoding="utf-8") == "kept\n"
+
+    assert cli.main([one, "-o", str(out), "--check", "--report", str(report), "--overwrite"]) == 0
+    assert "manufacturer: Acme" in target.read_text(encoding="utf-8")
+    assert report.read_text(encoding="utf-8").startswith("mbmap check")
+
+
 def test_check_lists_failed_maps_and_left_out_registers(library: Path, capsys) -> None:
     assert cli.main(["--check", str(library)]) == 1
     out = capsys.readouterr().out

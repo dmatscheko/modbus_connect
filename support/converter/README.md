@@ -81,7 +81,7 @@ support/converter/
 └── _common/cli.py                        # the command line all of them share
 ```
 
-The options (`--online`, `--ref`, `-o`, `--sources`, `--check`, `--bundled`, …)
+The options (`--online`, `--ref`, `-o`, `--overwrite`, `--sources`, `--check`, `--bundled`, …)
 are the same for every importer and are listed in
 [Importing a device](../../docs/importing_devices.md#the-command-line).
 

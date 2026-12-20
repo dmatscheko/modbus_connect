@@ -208,6 +208,9 @@ def main(
                         help=f"fetch the files from {online.url} instead of reading inputs")
     parser.add_argument("--ref", help=f"with --online: the branch or commit (default: {online.ref})")
     parser.add_argument("-o", "--out", type=Path, help="write the device files into this directory")
+    parser.add_argument("--overwrite", action="store_true",
+                        help="replace files that exist in the -o directory, and the --report "
+                             "file; without it they are left as they are")
     parser.add_argument("--sources", type=Path,
                         help="a sources/ directory of your own; its folders replace bundled ones")
     parser.add_argument("--bundled", action="store_true",
@@ -255,16 +258,28 @@ def main(
     if args.out is not None:
         args.out.mkdir(parents=True, exist_ok=True)
         written = 0
+        kept: list[Path] = []
         for result in results:
             if result.built is not None and result.conversion is not None:
                 target = args.out / result.built.filename
-                target.write_text(result.built.text, encoding="utf-8")
+                # A file that is there may be one somebody edited: it is only
+                # replaced on request ("x" creates the file or fails).
+                try:
+                    with target.open("w" if args.overwrite else "x", encoding="utf-8") as fh:
+                        fh.write(result.built.text)
+                except FileExistsError:
+                    kept.append(target)
+                    continue
                 written += 1
                 if not args.check:
                     c = result.conversion
                     print(f"  {result.source}: {c.entities} entities, {c.skipped} registers "
                           f"left out -> {target}")
         print(f"{written} device file(s) written to {args.out}")
+        if kept:
+            print(f"{len(kept)} file(s) exist and were NOT written (--overwrite replaces them):\n  "
+                  + "\n  ".join(str(path) for path in kept), file=sys.stderr)
+            status = 1
 
     if args.bundled:
         origin = f"{online.url} at {(args.ref or online.ref)[:12]}" if args.online else "local copy"
@@ -283,7 +298,13 @@ def main(
     if args.check:
         text, _totals = report(results, args.changed, args.markdown, importer.key)
         if args.report is not None:
-            args.report.write_text(text, encoding="utf-8")
+            try:
+                with args.report.open("w" if args.overwrite else "x", encoding="utf-8") as fh:
+                    fh.write(text)
+            except FileExistsError:
+                print(f"{args.report} exists and was NOT written (--overwrite replaces it)",
+                      file=sys.stderr)
+                return 1
             print(f"report written to {args.report}")
         else:
             print(text, end="")
