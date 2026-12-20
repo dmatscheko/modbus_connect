@@ -86,8 +86,10 @@ _MBMAP_CHOICE_LABEL = {
 }
 # How many converter notes the import summary shows before it points to the file.
 _MAX_SUMMARY_NOTES = 8
-# Characters Markdown gives a meaning to; escaped in text that comes from a map.
-_MARKDOWN = re.compile(r"[\\`*_\[\]()<>#!|~:]")
+# Every ASCII punctuation character: Markdown lets each be escaped with a
+# backslash, and escaping all of them leaves no markup, HTML or automatic link
+# (www.…, a@b) in text that comes from a map.
+_MARKDOWN = re.compile(r"[!-/:-@\[-`{-~]")
 
 CONF_MBMAP_VENDOR = "vendor"
 CONF_MBMAP_MAP = "map"
