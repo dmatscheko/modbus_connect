@@ -150,7 +150,6 @@ async def test_import_a_small_map(hass: HomeAssistant, library) -> None:
     placeholders = result["description_placeholders"]
     assert placeholders["path"] == str(path)
     assert placeholders["bundled_dir"] == "custom_components/modbus_connect/device_configs/"
-    assert placeholders["backup"] == ""  # no sentence about a file that is not there
     assert (placeholders["entities"], placeholders["registers"], placeholders["skipped"]) == (
         "2", "3", "1")
     assert placeholders["platforms"] == "1 number, 1 sensor"
@@ -216,30 +215,60 @@ async def test_import_a_large_map_with_a_choice_of_groups(hass: HomeAssistant, l
     assert form_defaults(result)[CONF_BAUDRATE] == "9600"
 
 
-async def test_an_existing_file_is_kept_as_a_backup(hass: HomeAssistant, library) -> None:
+OWN_FILE = (
+    "device: {manufacturer: Mine, model: Edited}\n"
+    "holding:\n  t: {address: 0, ha: {platform: sensor, name: T}}\n"
+)
+
+
+async def test_an_existing_file_is_used_and_never_replaced(hass: HomeAssistant, library) -> None:
     directory = Path(hass.config.config_dir) / DOMAIN
     directory.mkdir(parents=True, exist_ok=True)
-    (directory / "mbmap-acme-x-1.yaml").write_text("my own edits\n", encoding="utf-8")
+    (directory / "mbmap-acme-x-1.yaml").write_text(OWN_FILE, encoding="utf-8")
 
-    result = await start(hass)
-    # a file that is no device file at all does not break the picker
-    assert result["step_id"] == "import_vendor"
+    result = await start(hass, name="Mine")
     result = await step(hass, result, {CONF_IMPORT_VENDOR: "Acme"})
     result = await step(hass, result, {CONF_IMPORT_FILE: SMALL_PATH})
-    assert "`mbmap-acme-x-1.yaml.bak`" in result["description_placeholders"]["backup"]
+    # no summary of an import that is not saved: the user is told what happens
+    assert result["step_id"] == "import_exists"
+    assert result["description_placeholders"]["path"] == str(directory / "mbmap-acme-x-1.yaml")
     result = await step(hass, result, {})
-    assert result["type"] is FlowResultType.MENU
-    assert (directory / "mbmap-acme-x-1.yaml.bak").read_text(encoding="utf-8") == "my own edits\n"
-    assert "manufacturer: Acme" in (directory / "mbmap-acme-x-1.yaml").read_text(encoding="utf-8")
-    # the backup is not offered as a device, and the next import keeps both:
-    # no backup is ever overwritten
+    assert result["type"] is FlowResultType.MENU  # on with the file that is there
+    assert (directory / "mbmap-acme-x-1.yaml").read_text(encoding="utf-8") == OWN_FILE
+    assert [p.name for p in directory.iterdir()] == ["mbmap-acme-x-1.yaml"]  # no backup either
+    flow = hass.config_entries.flow._progress[result["flow_id"]]
+    assert flow._device.manufacturer == "Mine"
+
+
+async def test_an_existing_file_that_is_invalid_is_reported_not_replaced(
+    hass: HomeAssistant, library
+) -> None:
+    directory = Path(hass.config.config_dir) / DOMAIN
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "mbmap-acme-x-1.yaml").write_text("my own notes\n", encoding="utf-8")
     result = await start(hass)
     result = await step(hass, result, {CONF_IMPORT_VENDOR: "Acme"})
     result = await step(hass, result, {CONF_IMPORT_FILE: SMALL_PATH})
-    assert "`mbmap-acme-x-1.yaml.bak2`" in result["description_placeholders"]["backup"]
     result = await step(hass, result, {})
-    assert (directory / "mbmap-acme-x-1.yaml.bak").read_text(encoding="utf-8") == "my own edits\n"
-    assert "manufacturer: Acme" in (directory / "mbmap-acme-x-1.yaml.bak2").read_text(encoding="utf-8")
+    assert result["step_id"] == "import_exists"
+    assert result["errors"] == {"base": "invalid_device_file"}
+    assert "mbmap-acme-x-1.yaml" in result["description_placeholders"]["failed"]
+    assert (directory / "mbmap-acme-x-1.yaml").read_text(encoding="utf-8") == "my own notes\n"
+
+
+async def test_a_file_that_appears_while_the_summary_is_open_is_kept(
+    hass: HomeAssistant, library
+) -> None:
+    result = await start(hass)
+    result = await step(hass, result, {CONF_IMPORT_VENDOR: "Acme"})
+    result = await step(hass, result, {CONF_IMPORT_FILE: SMALL_PATH})
+    assert result["step_id"] == "import_save"
+    directory = Path(hass.config.config_dir) / DOMAIN
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "mbmap-acme-x-1.yaml").write_text(OWN_FILE, encoding="utf-8")
+    result = await step(hass, result, {})
+    assert result["step_id"] == "import_exists"
+    assert (directory / "mbmap-acme-x-1.yaml").read_text(encoding="utf-8") == OWN_FILE
 
 
 async def test_many_notes_are_cut_short(hass: HomeAssistant, library) -> None:
@@ -294,23 +323,20 @@ async def test_file_cannot_be_written(hass: HomeAssistant, library) -> None:
     result = await start(hass)
     result = await step(hass, result, {CONF_IMPORT_VENDOR: "Acme"})
     result = await step(hass, result, {CONF_IMPORT_FILE: SMALL_PATH})
-    directory = Path(hass.config.config_dir) / DOMAIN
-    directory.mkdir(parents=True, exist_ok=True)
-    (directory / "mbmap-acme-x-1.yaml").write_text("my own edits\n", encoding="utf-8")
     real_open = Path.open
 
     def opening(self, mode="r", **kwargs):
         if mode == "x":
-            raise OSError("read-only")
+            real_open(self, mode, **kwargs).close()
+            raise OSError("full")
         return real_open(self, mode, **kwargs)
 
     with patch.object(Path, "open", opening):
         result = await step(hass, result, {})
     assert result["step_id"] == "import_save"
     assert result["errors"] == {"base": "import_save_failed"}
-    # the user's file has its name and content back, and no backup is left over
-    assert (directory / "mbmap-acme-x-1.yaml").read_text(encoding="utf-8") == "my own edits\n"
-    assert not list(directory.glob("*.bak*"))
+    # no incomplete file is left behind
+    assert not list((Path(hass.config.config_dir) / DOMAIN).glob("*.yaml"))
 
 
 async def test_reconfigure_does_not_offer_the_library(hass: HomeAssistant) -> None:

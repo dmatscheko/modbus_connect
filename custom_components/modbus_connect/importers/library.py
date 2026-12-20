@@ -261,56 +261,36 @@ def _rebuild(hass_dir: Path, pending: Import, groups: list[str]) -> Import:
     return _build(hass_dir, pending.key, pending.conversion, pending.source, groups)
 
 
-def backup_path(path: Path) -> Path:
-    """Where the file at ``path`` is kept when an import takes its name: the
-    first of ``<name>.bak``, ``<name>.bak2``, ``<name>.bak3`` … that does not
-    exist, so that an older backup is never lost either. Reads the folder."""
-    number = 1
-    while True:
-        backup = path.with_name(f"{path.name}.bak{number if number > 1 else ''}")
-        if not backup.exists():
-            return backup
-        number += 1
-
-
-def _save(pending: Import) -> Path | None:
-    """Write the device file. Nothing of the user's is ever overwritten: an
-    older file of that name (it may hold the user's edits) is first moved to a
-    backup name that is free, and that path is returned. Runs in the executor."""
+def _save(pending: Import) -> None:
+    """Write the device file as a new file. A file of that name that is there
+    is the user's and is never replaced: FileExistsError. Runs in the executor."""
     path = pending.path
     path.parent.mkdir(parents=True, exist_ok=True)
-    backup = None
-    if path.exists():
-        backup = backup_path(path)
-        path.rename(backup)
     try:
-        # "x": fails rather than overwrites, should a file have appeared meanwhile.
+        # "x" creates the file or fails; nothing is ever overwritten.
         with path.open("x", encoding="utf-8") as fh:
             fh.write(pending.built.text)
     except FileExistsError:
         raise
     except OSError:
-        # Nothing was saved: drop the incomplete file and give the user's
-        # file its name back.
-        path.unlink(missing_ok=True)
-        if backup is not None:
-            backup.rename(path)
+        path.unlink(missing_ok=True)  # created here a moment ago, and incomplete
         raise
-    return backup
 
 
 async def async_save(hass: HomeAssistant, pending: Import, groups: list[str]) -> Path:
     """Save the import as a device file of the user and return its path. A
     choice of ``groups`` (an import without rules of its own only) sets which
-    groups start enabled. Raises LibraryError('import_save_failed')."""
+    groups start enabled. Raises LibraryError('import_exists') when the user
+    has a file of that name - it stays as it is - and
+    LibraryError('import_save_failed') when the file cannot be written."""
     try:
         if groups and pending.conversion is not None and not pending.built.augmented:
             pending = await hass.async_add_executor_job(_rebuild, user_dir(hass), pending, groups)
-        backup = await hass.async_add_executor_job(_save, pending)
+        await hass.async_add_executor_job(_save, pending)
+    except FileExistsError as err:
+        raise LibraryError("import_exists", str(pending.path)) from err
     except (OSError, ValueError, DeviceSchemaError) as err:
         raise LibraryError("import_save_failed", f"{pending.path}: {err}") from err
-    if backup:
-        _LOGGER.info("Replaced %s; the previous file is kept as %s", pending.path, backup.name)
     return pending.path
 
 

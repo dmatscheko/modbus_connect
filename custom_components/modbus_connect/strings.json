@@ -39,13 +39,17 @@
       },
       "import_save": {
         "title": "Import: save the device file",
-        "description": "**{device}** - from {origin} (status: {status}).\n\n- Rules applied: {rules}\n- {entities} entities from {registers} registers ({platforms}); {skipped} left out.\n\n**Untested.** A file imported from another project has not been checked against the device here. Check the values before you rely on them, and read the device's manual before you write to it.\n\n**The device file is saved as** `{path}`\n\nIt is yours: edit it freely, an update of the integration never touches it. **Do not move it into `{bundled_dir}`** - that folder is replaced on every update, and the file would be deleted.{backup}\n\nNotes of the converter (the complete list is in the header of the saved file):{notes}",
+        "description": "**{device}** - from {origin} (status: {status}).\n\n- Rules applied: {rules}\n- {entities} entities from {registers} registers ({platforms}); {skipped} left out.\n\n**Untested.** A file imported from another project has not been checked against the device here. Check the values before you rely on them, and read the device's manual before you write to it.\n\n**The device file is saved as** `{path}`\n\nIt is yours: edit it freely, an update of the integration never touches it. **Do not move it into `{bundled_dir}`** - that folder is replaced on every update, and the file would be deleted.\n\nNotes of the converter (the complete list is in the header of the saved file):{notes}",
         "data": {
           "groups": "Entity groups that start enabled"
         },
         "data_description": {
           "groups": "A large device is split into groups. The others get a switch on the device page and can be turned on later."
         }
+      },
+      "import_exists": {
+        "title": "Import: the device file already exists",
+        "description": "You already have a device file of this name:\n\n`{path}`\n\nIt is not replaced, because it may hold your own changes. Nothing was saved; the device is set up with the file that is there.\n\nTo import the device afresh instead, close this dialog, rename or delete that file, and start again.{failed}"
       },
       "connection_type": {
         "title": "Connection type",

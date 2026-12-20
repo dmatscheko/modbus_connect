@@ -72,7 +72,6 @@ from .importers.library import (
     async_fetch_catalog,
     async_fetch_import,
     async_save,
-    backup_path,
     local_slugs,
     summary,
     user_dir,
@@ -103,11 +102,6 @@ _CHOICE_LABELS = {
         "en": "Build a device file from your own sources folder …",
         "de": "Gerätedatei aus eigenem sources-Ordner erzeugen …",
     },
-}
-# The summary's sentence about a file the import replaces; left out when there is none.
-_BACKUP_NOTE = {
-    "en": " The file of that name that already exists is kept as `{backup}`.",
-    "de": " Die bereits vorhandene Datei dieses Namens bleibt als `{backup}` erhalten.",
 }
 # How many converter notes the import summary shows before it points to the file.
 _MAX_SUMMARY_NOTES = 8
@@ -643,15 +637,21 @@ class ModbusConnectConfigFlow(ConfigFlow, domain=DOMAIN):
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """Show what the import became and where it is saved; then save it as a
-        device file of the user and go on with it like with any other file."""
+        device file of the user and go on with it like with any other file. A
+        file of that name that the user already has is never replaced: it is
+        the one used (import_exists)."""
         assert self._import is not None
         pending = self._import
         conversion, built, path = pending.conversion, pending.built, pending.path
         errors: dict[str, str] = {}
+        if user_input is None and await self.hass.async_add_executor_job(path.exists):
+            return await self.async_step_import_exists()
         if user_input is not None:
             try:
                 await async_save(self.hass, pending, user_input.get(CONF_IMPORT_GROUPS, []))
             except LibraryError as err:
+                if err.key == "import_exists":  # it appeared while the summary was open
+                    return await self.async_step_import_exists()
                 errors["base"] = err.key
             else:
                 self._map_connection = _map_connection(conversion.connection if conversion else {})
@@ -690,12 +690,6 @@ class ModbusConnectConfigFlow(ConfigFlow, domain=DOMAIN):
         rules = "—"
         if built.augmented and built.slug:
             rules = f"sources/{built.slug}/augment.yaml"
-        backup = ""
-        if await self.hass.async_add_executor_job(path.exists):
-            language = self.hass.config.language.split("-")[0].lower()
-            note = _BACKUP_NOTE.get(language, _BACKUP_NOTE["en"])
-            kept = await self.hass.async_add_executor_job(backup_path, path)
-            backup = note.format(backup=kept.name)
         entry = self._import_entry
         return self.async_show_form(
             step_id="import_save",
@@ -711,8 +705,32 @@ class ModbusConnectConfigFlow(ConfigFlow, domain=DOMAIN):
                 "platforms": ", ".join(f"{n} {p}" for p, n in figures["platforms"].items()),
                 "notes": "".join(f"\n- {self._plain(note)}" for note in notes) or "\n- —",
                 "path": str(path),
-                "backup": backup,
                 "bundled_dir": BUNDLED_DIR,
+            },
+            errors=errors,
+        )
+
+    async def async_step_import_exists(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """The user already has a device file of the import's name. It is left
+        as it is (it may hold their edits) and the device is set up with it."""
+        assert self._import is not None
+        pending = self._import
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            error = await self._store_device_choice(
+                {CONF_FILENAME: pending.filename, CONF_NAME: self._name}
+            )
+            if error is None:
+                return await self.async_step_connection_type()
+            errors["base"] = error
+        return self.async_show_form(
+            step_id="import_exists",
+            data_schema=vol.Schema({}),
+            description_placeholders={
+                "path": str(pending.path),
+                "failed": self._failed_note,
             },
             errors=errors,
         )

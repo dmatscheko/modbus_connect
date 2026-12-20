@@ -95,10 +95,10 @@ path.
   `custom_components/modbus_connect/device_configs/`.** That folder belongs to
   the integration and is replaced on every update, so the file would be
   deleted.
-- Nothing in your folder is ever overwritten. Importing the same model again
-  first moves the file that is there to `<name>.yaml.bak` (or `.bak2`, `.bak3`
-  … if that exists too), in case you had edited it; the summary names the
-  backup.
+- Nothing in your folder is ever overwritten. If you already have a file of
+  the name the import would get, the dialog says so, saves nothing and sets
+  the device up with the file that is there. To import afresh, rename or
+  delete that file first.
 - A file with the name of a bundled one is used instead of the bundled one, as
   for every file in this folder.
 - Once you have checked an imported file against your device, you can remove
