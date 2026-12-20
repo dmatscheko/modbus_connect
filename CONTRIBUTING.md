@@ -35,33 +35,34 @@ register list to a file that works in your own Home Assistant; the
 
 Once your file works, turn it into a bundled device:
 
-1. Save it as `support/devicedocs/<slug>/device.yaml`, where `<slug>` is a
-   lower-case `manufacturer-model` name such as `eastron-sdm630`. Keep the
+1. Save it as
+   `custom_components/modbus_connect/device_configs/sources/<slug>/device.yaml`,
+   where `<slug>` is a lower-case `manufacturer-model` name such as
+   `eastron-sdm630`. Keep the
    editor-schema line as its first line:
 
    ```yaml
    # yaml-language-server: $schema=https://raw.githubusercontent.com/dmatscheko/modbus_connect/main/docs/device_files.schema.json
    ```
 
-2. Generate the bundled file and its reference pages from it:
+2. Generate the bundled file from it:
 
    ```bash
    .venv/bin/python support/converter/convert_all.py --owned <slug>
    ```
 
-   This writes `custom_components/modbus_connect/device_configs/<slug>.yaml`
-   and the device's `registers.md` (and `groups.md` if the file uses groups).
-   The files under `device_configs/` are generated — never place or edit one by
-   hand.
+   This writes `custom_components/modbus_connect/device_configs/<slug>.yaml`.
+   The files directly under `device_configs/` are generated — never place or
+   edit one by hand.
 
    Optional, but valuable: put the manufacturer's register document (PDF,
-   spreadsheet) into the same folder and describe it in
-   `support/converter/_common/sources.json`. The generated `registers.md` then
-   names the document the file was checked against.
+   spreadsheet) into `support/devicedocs/<slug>/`, and name it in a comment
+   at the top of the `device.yaml` (title, where it was published, and how far
+   you checked the file against it).
 
 3. Run the [checks](docs/development.md#run-the-checks). Every bundled file is
    parsed and schema-validated by CI.
-4. Commit the `device.yaml` and the generated files together, and say in the
+4. Commit the `device.yaml` and the generated file together, and say in the
    pull request which hardware and firmware you tested against.
 
 ## Changing a bundled device file
@@ -70,32 +71,39 @@ Bundled files come in two kinds. Which one you have decides where to edit:
 
 | Kind | Source of truth | How to change it |
 | --- | --- | --- |
-| **Owned** — every device with a `support/devicedocs/<slug>/device.yaml` (Anhui, Dimplex, Pichler, SolaX) | that `device.yaml` | edit it, then run `.venv/bin/python support/converter/convert_all.py --owned <slug>` |
-| **Imported** — converted from a [modbus_local_gateway](https://github.com/timlaing/modbus_local_gateway) file | the upstream file plus `support/devicedocs/<slug>/augment.yaml` | fix the converter or the device's `augment.yaml` policy, then regenerate |
+| **Owned** — the folder `device_configs/sources/<slug>/` has a `device.yaml` (Anhui, Dimplex, Pichler, SolaX) | that `device.yaml` | edit it, then run `.venv/bin/python support/converter/convert_all.py --owned <slug>` |
+| **Imported** — the folder has only an `augment.yaml`, whose `source:` names a file of [modbus_local_gateway](https://github.com/timlaing/modbus_local_gateway) | the upstream file plus the rules in that `augment.yaml` | fix the importer or the rules, then run `.venv/bin/python support/converter/convert_all.py` |
 
 Either way, do not edit the output in `device_configs/`. Commit the source and
-the regenerated files together: `tests/test_owned_device_files.py` and
-`tests/test_devicedocs.py` fail when an output is stale.
+the regenerated file together: `tests/test_owned_device_files.py` fails when
+an owned file is stale.
 
 **Imported files are untested.** Each one carries `untested: true` in its
 `device:` block, which Home Assistant shows as *(untested)* after the model.
-If you have the hardware and have verified the file, adopt the device — that
-is what makes it *tested*:
+If you have the hardware and have verified the file, take the device over —
+that is what makes it *tested*:
+
+### Taking over an untested file
+
 
 1. Copy `custom_components/modbus_connect/device_configs/<slug>.yaml` to
-   `support/devicedocs/<slug>/device.yaml` and delete the folder's
-   `augment.yaml` (its policy is already part of the copied file).
-2. Remove the generated header comment and the `untested: true` line, and
-   correct whatever your testing turned up.
+   `custom_components/modbus_connect/device_configs/sources/<slug>/device.yaml`
+   and delete the folder's `augment.yaml` (its rules are already part of the
+   copied file).
+2. Remove the generated header comment and the `untested: true` line, keep the
+   *Primary source* comment of the old `augment.yaml` at the top, and correct
+   whatever your testing turned up.
 3. Run `.venv/bin/python support/converter/convert_all.py --owned <slug>`.
-   From then on the importer skips the device, so an upstream change can no
+   From then on no import writes this device, so an upstream change can no
    longer overwrite your work.
 4. Move the device from the untested to the tested table in
    [`docs/supported_devices.md`](docs/supported_devices.md) and in the
    README, and say in the pull request which hardware and firmware you tested.
 
-The [converter README](support/converter/README.md) explains the tooling,
-including the full regeneration run for imported files.
+The [converter README](support/converter/README.md) explains the tooling and
+the rule format. To try rules without touching the repository, put a folder
+into your own `<ha_config>/modbus_connect/sources/`; see
+[Importing a device](docs/importing_devices.md#sources-folders-rules-for-an-import).
 
 ## Code changes
 

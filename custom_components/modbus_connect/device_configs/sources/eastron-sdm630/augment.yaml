@@ -17,25 +17,10 @@ source:
   file: "SDM630.yaml"
 
 # Translations (en/de): shared cross-device vocabulary in
-# support/devicedocs/translations.yaml is applied automatically; the translations:
+# sources/translations.yaml is applied automatically; the translations:
 # block below adds this device's own strings (each matched by any of a unit's language
 # values). The integration resolves against Home Assistant's language at load, falling back
 # to English then the source string.
-
-# Primary source: Eastron SDM630-Modbus — Modbus Protocol Implementation (V1.8)
-#   https://www.eastroneurope.com/images/uploads/products/protocol/SDM630_MODBUS_Protocol.pdf
-#   Kind: official-manufacturer (eastroneurope.com protocol directory, no login)
-#   Local copy: support/devicedocs/eastron-sdm630/SDM630_MODBUS_Protocol.pdf
-#   Checked against the device file: verified — measurements = input float32 pairs 0x0000–0x0180
-#     (FC04, MSB-register first); holding Node 0x14, Baud 0x1C (map exact), serial 0xFC00 uint32
-#   Notes: Served directly from eastroneurope.com’s official product-protocol directory. The
-#     SDM630-Modbus ‘V2’ hardware revision shares this same register map. Config = holding FC03
-#     read / FC16 write (float32 = 2 registers).
-
-# Where this device's registers come from; this file is applied to that import.
-source:
-  importer: modbus_local_gateway
-  file: "SDM630.yaml"
 
 translations:
   - {de: Mittlerer Leiterstrom, en: Average Line Current}

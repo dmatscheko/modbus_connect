@@ -108,7 +108,7 @@ live measurements, a **multi-register transactional write** each tick, and a
 
 That is why it was dropped when SolaX was imported: any button carrying a
 `value_function` was skipped, the same way register-less computed sensors were —
-so it is simply absent from the owned `support/devicedocs/solax-x3-hybrid-g4/device.yaml`.
+so it is simply absent from the owned `custom_components/modbus_connect/device_configs/sources/solax-x3-hybrid-g4/device.yaml`.
 
 ## What you *can* do today
 

@@ -63,12 +63,12 @@ Everything lives in `custom_components/modbus_connect/`:
 | `coordinator.py` | Polling, cache, backoff, quarantine, writes |
 | `entity.py` + platform modules | Thin entity classes, including the template-driven `climate.py`, `fan.py`, `cover.py`, `light.py` |
 | `config_flow.py` | Setup, reconfigure and options dialogs |
-| `mbmap.py` | Converts an mbmap register map into a device file (pure) |
-| `mbmap_library.py` | Downloads the mbmap library's index and maps for the setup dialog, and saves the result |
+| `importers/` | Builds device files from other sources: `mbmap.py` and `modbus_local_gateway.py` convert (pure), `augment.py` applies the rules of a sources folder and writes the file, `library.py` downloads and saves for the setup dialog |
 | `diagnostics.py`, `issues.py` | The diagnostics download and repair issues |
 | `device_configs/` | The bundled device files — **generated**, see below |
+| `device_configs/sources/` | What they are generated from: one folder per device with its `device.yaml` or `augment.yaml`, and the shared `translations.yaml` |
 
-`models.py`, `codec.py`, `planner.py` and `mbmap.py` have no Home Assistant
+`models.py`, `codec.py`, `planner.py` and the converters in `importers/` have no Home Assistant
 imports and are tested standalone. `tests/test_e2e_server.py` proves the transaction counts
 against a real TCP server.
 
@@ -84,15 +84,15 @@ None of this ships to users.
 | --- | --- |
 | [`modbus_scanner/`](../support/modbus_scanner/README.md) | Browser-based register scanner for writing and testing device files against a live device |
 | `modbus_cli.py` | Single-file terminal tool for probes, reads, writes and range scans (`--help`) |
-| [`converter/`](../support/converter/README.md) | Generates the bundled device files and their reference pages |
-| [`devicedocs/`](../support/devicedocs/README.md) | One folder per bundled device: its source, its manufacturer document, and the generated `registers.md` / `groups.md` |
+| [`converter/`](../support/converter/README.md) | The command lines of the importers, and the script that regenerates the bundled device files |
+| [`devicedocs/`](../support/devicedocs/README.md) | One folder per bundled device: the manufacturer's register document and hand-written caveats |
 | `build_json_schema.py` | Regenerates the editor schema for device files, [`docs/device_files.schema.json`](device_files.schema.json) |
 | `brand/` | SVG sources and `build_brand.py` for the PNGs in `custom_components/modbus_connect/brand/`, which Home Assistant serves locally |
 
 Two generated artifacts are guarded by tests, so a stale one fails CI:
 
-- **Bundled device files and their docs.** The files in `device_configs/` are
-  generated from `support/devicedocs/` and never edited by hand; see
+- **Bundled device files.** The files in `device_configs/` are generated from
+  `device_configs/sources/` and never edited by hand; see
   [CONTRIBUTING](../CONTRIBUTING.md#changing-a-bundled-device-file).
 - **The editor schema.** After touching the surface of `schema.py`, run
   `.venv/bin/python support/build_json_schema.py`.

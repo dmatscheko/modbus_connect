@@ -18,7 +18,7 @@ source:
   importer: modbus_local_gateway
   file: "Salda_RIS_MCB.yaml"
 
-# Translations (en/de): shared cross-device vocabulary in support/devicedocs/translations.yaml is
+# Translations (en/de): shared cross-device vocabulary in sources/translations.yaml is
 # applied automatically; the block below adds this device's own strings (each matched by
 # any of a unit's language values), plus any per-device override of a shared unit.
 translations:

@@ -20,10 +20,10 @@ or spreadsheet from the vendor. It tells you each value's address, table
 (holding, input, coil or discrete), data type and scaling. Without it, a file
 is guesswork — though the scanner in the next step makes guessing a lot easier.
 
-Before you type that list, check whether the device has a map in the
-[mbmap library](mbmap_import.md). The setup dialog can import it as a first,
-untested device file, which you then check and adjust instead of starting
-from nothing.
+Before you type that list, check whether the device is in one of the online
+collections the setup dialog can [import from](importing_devices.md). An
+import gives you a first, untested device file, which you then check and
+adjust instead of starting from nothing.
 
 ## 2. Look at the live device
 

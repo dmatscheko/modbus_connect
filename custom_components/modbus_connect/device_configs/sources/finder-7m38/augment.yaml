@@ -18,26 +18,10 @@ source:
   file: "7M_38.yaml"
 
 # Translations (en/de): shared cross-device vocabulary in
-# support/devicedocs/translations.yaml is applied automatically; the translations:
+# sources/translations.yaml is applied automatically; the translations:
 # block below adds this device's own strings (each matched by any of a unit's language
 # values). The integration resolves against Home Assistant's language at load, falling back
 # to English then the source string.
-
-# Primary source: Finder — MODBUS Communication Protocol 7M.24 / 7M.38 (v2, 2021-06-30)
-#   https://cdn.findernet.com/app/uploads/2021/09/20090052/Modbus-7M24-7M38_v2_30062021.pdf
-#   Kind: official-manufacturer (Finder CDN, cdn.findernet.com)
-#   Local copy: support/devicedocs/finder-7m38/Modbus-7M24-7M38_v2_30062021.pdf
-#   Checked against the device file: verified — IEEE-754 float bank (FC04, reference base 30000,
-#     big-endian HI-word first); energy counters 30462–30485 (uint32, ×0.1 → Wh)
-#   Notes: One combined Finder document covers 7M.24, 7M.38 (and 7M.40). The document specifies
-#     ×0.1 (‘x 0,1 Wh’) on the energy counters (30462–30485); both device files apply that
-#     multiplier. Input registers only, FC04, reference base 30000, IEEE-754 big-endian (HI word
-#     at the lower address).
-
-# Where this device's registers come from; this file is applied to that import.
-source:
-  importer: modbus_local_gateway
-  file: "7M_38.yaml"
 
 translations:
   - {de: L1 Wirkleistung, en: L1 active Power}

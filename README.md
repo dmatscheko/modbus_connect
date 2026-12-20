@@ -13,8 +13,8 @@ serial (RS-485/RS-232) adapter attached to the Home Assistant machine.
 
 Each device is described by a YAML *device file* that maps its registers to
 Home Assistant entities. A few device files are bundled. For any other device
-you write one yourself, or import one from the online
-[mbmap library](docs/mbmap_import.md) of register maps.
+you write one yourself, or [import one](docs/importing_devices.md) from an
+online collection of register maps.
 
 <p align="center">
   <img src="docs/img/dimplex_si_dashboard.png" alt="Device page of a Dimplex heat pump: climate controls for heating and hot water, temperature sensors, and the activity log" width="800">
@@ -32,8 +32,9 @@ you write one yourself, or import one from the online
 - A register the device refuses is taken out of polling and reported as a
   repair issue; the other entities keep working.
 - Several devices can share one gateway or serial adapter.
-- The setup dialog can [import a device](docs/mbmap_import.md) from the mbmap
-  library, an open collection of register maps. Imported files are untested.
+- The setup dialog can [import a device](docs/importing_devices.md) from the
+  mbmap library (an open collection of register maps) or from the device files
+  of modbus_local_gateway. Imported files are untested.
 - Your own [device files](docs/writing_a_device_file.md) are loaded from the
   Home Assistant configuration folder. A browser-based register scanner in
   this repository helps with writing them.
@@ -99,9 +100,8 @@ Add integration → Modbus Connect**, or click
 
 1. **Device type** — pick the definition that matches your hardware and give
    the device a name. Entries marked *(untested)* are
-   [unverified conversions](#supported-devices). The last entry of the list
-   opens the [mbmap library](docs/mbmap_import.md) to import a device that is
-   not listed.
+   [unverified conversions](#supported-devices). The last entries of the list
+   [import a device](docs/importing_devices.md) that is not listed.
 2. **Connection type** — *Network* (Modbus TCP, or RTU over TCP for transparent
    bridges) or *Serial port* (an adapter attached to the Home Assistant
    machine).
@@ -138,7 +138,7 @@ Notes:
 | Energy Dashboard wiring, automation examples | [Examples](docs/examples.md) |
 | Connection problems, unavailable entities, wrong values | [Troubleshooting](docs/troubleshooting.md) |
 | Polling, writes, read-health sensors | [How it works](docs/how_it_works.md) |
-| Importing a device from the mbmap library | [mbmap import](docs/mbmap_import.md) |
+| Importing a device from an online collection, and rules for imports | [Importing a device](docs/importing_devices.md) |
 | Adding a device that is not bundled | [Writing a device file](docs/writing_a_device_file.md) |
 | Every key of the device-file format | [Device file reference](docs/device_files.md) |
 | Contributing a device file or code | [Contributing](CONTRIBUTING.md) · [Development](docs/development.md) |

@@ -16,7 +16,7 @@ New here? The [main README](../README.md) covers installation and setup.
 
 | Page | What it answers |
 | --- | --- |
-| [Importing from the mbmap library](mbmap_import.md) | Getting a first, untested device file from an online register map; what is converted and what is not |
+| [Importing a device](importing_devices.md) | Getting a first, untested device file from the mbmap library or modbus_local_gateway; `sources` folders with rules of your own; what is converted and what is not |
 | [Writing a device file](writing_a_device_file.md) | From the register list to a working file, step by step |
 | [Device file reference](device_files.md) | Every key of the format |
 | [Modbus Scanner guide](../support/modbus_scanner/README.md) | The browser tool for exploring a device and generating a file |
@@ -28,5 +28,5 @@ New here? The [main README](../README.md) covers installation and setup.
 | [Contributing](../CONTRIBUTING.md) | How to submit a device file or a code change |
 | [Development](development.md) | Checks, code layout, tooling, releases |
 | [Converters and generators](../support/converter/README.md) | How the bundled device files are produced |
-| [Device documentation](../support/devicedocs/README.md) | What is in each device's folder and how to read a `registers.md` |
+| [Device documentation](../support/devicedocs/README.md) | The manufacturer documents and notes kept for each bundled device |
 | [Controller-style extensions](../support/controller_extensions.md) | A design note on control loops that do not fit a device file |
