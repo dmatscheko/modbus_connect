@@ -114,7 +114,9 @@ async def test_picker_offers_the_imports_first(hass: HomeAssistant) -> None:
     # then the tested device files, then the untested ones, each in order
     labels = list(choices.values())[2:]
     untested = ["(untested)" in label for label in labels]
-    assert untested == sorted(untested) and True in untested and False in untested
+    assert untested == sorted(untested)
+    assert True in untested
+    assert False in untested
     first = untested.index(True)
     assert labels[:first] == sorted(labels[:first])
     assert labels[first:] == sorted(labels[first:])
@@ -180,7 +182,8 @@ async def test_import_a_small_map(hass: HomeAssistant, library) -> None:
     assert "# Do NOT move it into custom_components/modbus_connect/device_configs/" in text
     assert "#   - 1 x has an address outside 0-65535 (Broken)" in text
     device = await async_load_device(hass, "mbmap-acme-x-1.yaml")
-    assert device.untested and device.model == "X1"
+    assert device.untested
+    assert device.model == "X1"
     assert [e.key for e in device.entities] == ["setpoint", "voltage"]
 
 
@@ -369,7 +372,9 @@ async def test_text_of_a_map_is_not_rendered_as_markdown(hass: HomeAssistant, ai
         "www\\.evil\\.example a\\@b\\.example")
     assert placeholders["status"] == "\\*\\*bold\\*\\*"
     notes = placeholders["notes"]
-    assert notes.count("\n") == 1 and "\\!\\[x\\]\\(https" in notes and "\\# Big" in notes
+    assert notes.count("\n") == 1
+    assert "\\!\\[x\\]\\(https" in notes
+    assert "\\# Big" in notes
 
 
 # --- modbus_local_gateway ---------------------------------------------------------
@@ -437,7 +442,8 @@ async def test_import_from_modbus_local_gateway_without_rules(
     assert "#   My Meter.yaml." in text
     assert "# Do NOT move it into custom_components/modbus_connect/device_configs/" in text
     device = await async_load_device(hass, "mlg-my-meter.yaml")
-    assert device.untested and device.manufacturer == "Eastron"
+    assert device.untested
+    assert device.manufacturer == "Eastron"
 
 
 async def test_import_with_the_bundled_rules(hass: HomeAssistant, aioclient_mock) -> None:
@@ -457,7 +463,8 @@ async def test_import_with_the_bundled_rules(hass: HomeAssistant, aioclient_mock
     hass.config.language = "de"
     german = await async_load_device(hass, "eastron-sdm630.yaml")
     # the user's file now stands in for the bundled one of that name, still untested
-    assert german.untested and len(german.entities) == 2
+    assert german.untested
+    assert len(german.entities) == 2
 
 
 async def test_the_users_sources_folder_replaces_the_bundled_one(

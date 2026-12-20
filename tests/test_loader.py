@@ -129,7 +129,8 @@ async def test_a_used_untested_bundled_file_becomes_a_user_file(hass: HomeAssist
     assert await async_keep_untested(hass, "Eastron-SDM630.yaml") == target
     text = target.read_text(encoding="utf-8")
     bundled = (BUILTIN_DIR / "eastron-sdm630.yaml").read_text(encoding="utf-8")
-    assert text.startswith("# Copied to this folder by Modbus Connect") and text.endswith(bundled)
+    assert text.startswith("# Copied to this folder by Modbus Connect")
+    assert text.endswith(bundled)
     # the copy is the file that loads now, and it is still marked untested
     device = await async_load_device(hass, "eastron-sdm630.yaml")
     assert device.untested

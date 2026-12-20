@@ -763,9 +763,8 @@ def load_shared_translations(path: str | Path | None = None) -> list[Any]:
 
 # A pure value label — a number with an optional unit ("-19 °C", "50 %", "3") —
 # carries no translatable words, so it is never collected or reported.
-_NUMERIC_LABEL = re.compile(
-    r"[+-]?[\d.,]+\s*(°C|°F|%|K|Ω|V|A|W|VA|Hz|kWh|Wh|rpm|bar|h|min|s)?", re.IGNORECASE
-)
+_LABEL_UNITS = ("°C", "°F", "%", "K", "Ω", "V", "A", "W", "VA", "Hz", "kWh", "Wh", "rpm", "bar", "h", "min", "s")
+_NUMERIC_LABEL = re.compile(rf"[+-]?[\d.,]+\s*({'|'.join(_LABEL_UNITS)})?", re.IGNORECASE)
 
 
 def _worth_translating(text: str) -> bool:

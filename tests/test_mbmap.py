@@ -70,7 +70,9 @@ def test_device_block_and_filename():
         "protocol": "rtu",
     }
     assert (conversion.entities, conversion.registers, conversion.skipped) == (1, 1, 0)
-    assert device.untested and device.modbus_id == 3 and device.max_read == 40
+    assert device.untested
+    assert device.modbus_id == 3
+    assert device.max_read == 40
 
 
 def test_read_limit_defaults_to_the_formats_125_and_bad_values_are_ignored():
@@ -164,7 +166,8 @@ def test_sensor_unit_class_and_precision():
     }
     assert entity_of(conversion, "energy")["ha"]["state_class"] == "total_increasing"
     reactive = entity_of(conversion, "reactive")
-    assert reactive["offset"] == -5 and reactive["type"] == "int16"
+    assert reactive["offset"] == -5
+    assert reactive["type"] == "int16"
     assert reactive["ha"]["unit_of_measurement"] == "kvar"
     assert reactive["ha"]["device_class"] == "reactive_power"
     assert entity_of(conversion, "humidity")["ha"]["device_class"] == "humidity"
@@ -304,7 +307,8 @@ def test_writable_number_without_limits_stays_writable(register, low, high, step
     )
     ha = entity_of(conversion, "setting")["ha"]
     assert (ha["platform"], ha["min"], ha["max"], ha["step"]) == ("number", low, high, step)
-    assert len(conversion.notes) == 1 and "data type can hold" in conversion.notes[0]
+    assert len(conversion.notes) == 1
+    assert "data type can hold" in conversion.notes[0]
 
 
 def test_small_range_keeps_the_slider():
@@ -338,12 +342,14 @@ def test_bit_fields():
     assert entity_of(conversion, "alarm_a")["mask"] == 0xF000
     assert codec.decode(defn_of(device, "alarm_a"), [0x1000]) == "High"
     mode = entity_of(conversion, "mode")
-    assert mode["read_modify_write"] is True and mode["ha"]["platform"] == "select"
+    assert mode["read_modify_write"] is True
+    assert mode["ha"]["platform"] == "select"
     level = entity_of(conversion, "level")
     assert (level["mask"], level["ha"]["max"], level["read_modify_write"]) == (0x00F0, 15, True)
     assert "mask" not in entity_of(conversion, "whole")
     wide = entity_of(conversion, "wide")  # a masked write needs a single register
-    assert wide["ha"]["platform"] == "sensor" and "read_modify_write" not in wide
+    assert wide["ha"]["platform"] == "sensor"
+    assert "read_modify_write" not in wide
     assert "mask" not in entity_of(conversion, "signed")
     assert conversion.skipped == 2
 
@@ -649,7 +655,8 @@ def big_map(groups):
 
 def test_small_device_gets_no_groups():
     conversion, _ = convert(big_map({"Measurements": 20, "Settings": 10}))
-    assert conversion.groups == [] and conversion.default_groups == []
+    assert conversion.groups == []
+    assert conversion.default_groups == []
     assert all("groups" not in e for e in conversion.data["holding"].values())
     assert "default_groups" not in conversion.data["device"]
 
@@ -801,8 +808,11 @@ def test_a_paragraph_in_the_name_field_is_shortened():
          {"name": long, "area": "holding", "address": 1, "type": "uint16"}]
     )
     keys = sorted(conversion.data["holding"])
-    assert all(len(key) <= 70 for key in keys) and keys[1] == f"{keys[0]}_2"
+    assert all(len(key) <= 70 for key in keys)
+    assert keys[1] == f"{keys[0]}_2"
     names = [e.ha["name"] for e in device.entities]
-    assert 100 < len(names[0]) <= 120 and names[0].endswith("…") and names[1].endswith("… (2)")
+    assert 100 < len(names[0]) <= 120
+    assert names[0].endswith("…")
+    assert names[1].endswith("… (2)")
     assert conversion.notes[0].startswith("2 x has a name longer than 120 characters: shortened")
     assert not conversion.problems[0].skipped

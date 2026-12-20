@@ -387,7 +387,8 @@ def test_unmapped_file_converts_as_is(tmp_path, capsys):
     assert _cli.main([str(source), "-o", str(out)]) == 0
     text = (out / "mlg-my-meter.yaml").read_text(encoding="utf-8")
     dev = parse_device(yaml.safe_load(text), "mlg-my-meter.yaml")
-    assert len(dev.entities) == 13 and dev.untested
+    assert len(dev.entities) == 13
+    assert dev.untested
     assert "# Imported from modbus_local_gateway" in text
     assert "#   My_Meter.yaml." in text
     assert "# Do NOT move it into custom_components/modbus_connect/device_configs/" in text
@@ -414,8 +415,10 @@ def test_conversion_reports_what_it_changed_and_left_out():
     assert (conversion.entities, conversion.registers, conversion.skipped) == (1, 2, 1)
     assert conversion.platforms == {"sensor": 1}
     problems = {p.register: p for p in conversion.problems}
-    assert problems["nolimits"].skipped and "never created" in problems["nolimits"].reason
-    assert not problems["odd"].skipped and "unknown keys" in problems["odd"].reason
+    assert problems["nolimits"].skipped
+    assert "never created" in problems["nolimits"].reason
+    assert not problems["odd"].skipped
+    assert "unknown keys" in problems["odd"].reason
     # an import is untested, said right after the model
     assert list(conversion.data["device"])[:3] == ["manufacturer", "model", "untested"]
 
@@ -450,7 +453,8 @@ def test_bundled_sources_name_their_upstream_file():
     assert imports["SDM630.yaml"] == "eastron-sdm630"
     assert imports["Fröling_BWP300PV.yaml"] == "froeling-bwp300-pv"
     owned = set(sources.owned_slugs())
-    assert owned and not owned & set(imports.values())
+    assert owned
+    assert not owned & set(imports.values())
     assert set(imports.values()) | owned == set(sources.slugs())
     bundled = {p.stem for p in augment.BUNDLED_DIR.glob("*.yaml")}
     assert bundled == set(sources.slugs())

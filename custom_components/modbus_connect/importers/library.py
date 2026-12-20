@@ -93,8 +93,9 @@ def _sha256_ok(data: bytes, expected: str) -> bool:
 
 
 def _git_blob_ok(data: bytes, expected: str) -> bool:
-    """GitHub's tree lists a file by its git blob id."""
-    return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest() == expected
+    """GitHub's tree lists a file by its git blob id, which is a SHA-1: it tells
+    a damaged download from a whole one, the one thing asked of it here."""
+    return hashlib.sha1(b"blob %d\0" % len(data) + data, usedforsecurity=False).hexdigest() == expected
 
 
 @dataclass(frozen=True)

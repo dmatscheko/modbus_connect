@@ -176,6 +176,11 @@ class MbmapError(ConvertError):
     """The document is not an mbmap map this converter can read."""
 
 
+# What is said about a register whose access the map's area cannot give it.
+_READ_ONLY_AREA = "is writable in the map but lies in a read-only area: read-only"
+_WRITE_ONLY = "can only be written, in an area that cannot be written"
+
+
 class _Skip(Exception):
     """This register cannot be represented; leave it out with this reason."""
 
@@ -374,7 +379,7 @@ class _Converter:
             if type_name != "bool":
                 raise _Skip("is not a bool, in a coil or discrete area")
             self._check_address(address, 1)
-            entity, platform = self._bit(reg, name, area, address, access)
+            entity, platform = self._bit(name, area, address, access)
         elif type_name == "bool":
             self._check_address(address, 1)
             entity, platform = self._register_bit(reg, name, area, address, access)
@@ -441,7 +446,7 @@ class _Converter:
     # -- bits --
 
     def _bit(
-        self, reg: dict[str, Any], name: str, area: str, address: int, access: str
+        self, name: str, area: str, address: int, access: str
     ) -> tuple[dict[str, Any], str]:
         entity: dict[str, Any] = {"address": address}
         if area == "coil" and access == "W":
@@ -457,9 +462,9 @@ class _Converter:
             entity["ha"] = {"platform": "switch"}
             return entity, "switch"
         if access != "R":
-            self.note("is writable in the map but lies in a read-only area: read-only", name)
+            self.note(_READ_ONLY_AREA, name)
         if access == "W":
-            raise _Skip("can only be written, in an area that cannot be written")
+            raise _Skip(_WRITE_ONLY)
         entity["ha"] = {"platform": "binary_sensor"}
         return entity, "binary_sensor"
 
@@ -476,13 +481,13 @@ class _Converter:
         writable = area == "holding" and access != "R"
         if access == "W":
             if area != "holding":
-                raise _Skip("can only be written, in an area that cannot be written")
+                raise _Skip(_WRITE_ONLY)
             if bit is not None:
                 # Setting one bit needs the other bits, which cannot be read here.
                 raise _Skip(_BLIND_BITS)
             entity["static_value"] = False
         elif access == "RW" and area != "holding":
-            self.note("is writable in the map but lies in a read-only area: read-only", name)
+            self.note(_READ_ONLY_AREA, name)
         if writable:
             if bit is not None:
                 entity["read_modify_write"] = True
@@ -508,7 +513,7 @@ class _Converter:
         self._swap(reg, entity, wide=False)
         if access == "W":
             if area != "holding":
-                raise _Skip("can only be written, in an area that cannot be written")
+                raise _Skip(_WRITE_ONLY)
             # Never read; shows what was last written (a password is not shown).
             entity["static_value"] = ""
             ha: dict[str, Any] = {"platform": "text", "entity_category": "config"}
@@ -520,7 +525,7 @@ class _Converter:
             entity["ha"] = {"platform": "text", "entity_category": "config"}
             return entity, "text"
         if access == "RW":
-            self.note("is writable in the map but lies in a read-only area: read-only", name)
+            self.note(_READ_ONLY_AREA, name)
         entity["ha"] = {"platform": "sensor"}
         return entity, "sensor"
 
@@ -587,9 +592,7 @@ class _Converter:
             table = {v: (f"{lbl} ({v})" if seen[lbl] > 1 else lbl) for v, lbl in table.items()}
         return table or None
 
-    def _sensor_ha(
-        self, reg: dict[str, Any], scale: float, mapped: bool, type_name: str
-    ) -> dict[str, Any]:
+    def _sensor_ha(self, reg: dict[str, Any], scale: float, mapped: bool) -> dict[str, Any]:
         ha: dict[str, Any] = {"platform": "sensor"}
         if mapped:
             return ha
@@ -652,11 +655,11 @@ class _Converter:
             self._invalid_values(entity, type_name, table)
 
         if access == "W" and area != "holding":
-            raise _Skip("can only be written, in an area that cannot be written")
+            raise _Skip(_WRITE_ONLY)
         if access == "RW" and area != "holding":
-            self.note("is writable in the map but lies in a read-only area: read-only", name)
+            self.note(_READ_ONLY_AREA, name)
         if access == "R" or area != "holding":
-            entity["ha"] = self._sensor_ha(reg, scale, bool(table), type_name)
+            entity["ha"] = self._sensor_ha(reg, scale, bool(table))
             return entity, "sensor"
 
         # Writable from here on.
@@ -665,7 +668,7 @@ class _Converter:
                 raise _Skip(_BLIND_BITS)
             if _TYPES[type_name][0] != 16:
                 self.note("is a writable bit field wider than one register: read-only", name)
-                entity["ha"] = self._sensor_ha(reg, scale, bool(table), type_name)
+                entity["ha"] = self._sensor_ha(reg, scale, bool(table))
                 return entity, "sensor"
             entity["read_modify_write"] = True
         entity.pop("invalid_values", None)  # a setting is written, not filtered
@@ -682,7 +685,10 @@ class _Converter:
                 "data type can hold, so check the device's manual before writing",
                 name,
             )
-        step: float | int = _tidy(abs(scale)) if scale != 1 else (1 if signed is not None else 0.001)
+        # A whole number steps by 1, a float by a thousandth, a scaled value by its scale.
+        step: float | int = 1 if signed is not None else 0.001
+        if scale != 1:
+            step = _tidy(abs(scale))
         ha: dict[str, Any] = {
             "platform": "number",
             "entity_category": "config",
@@ -742,7 +748,7 @@ class _Converter:
         raw_key = self.new_key(name, "_raw")
         key = self.new_key(name)
         self.tables[area][raw_key] = entity
-        ha = self._sensor_ha(reg, 1, False, type_name)
+        ha = self._sensor_ha(reg, 1, False)
         ha["name"] = self.unique_name(name, reg)
         template = {
             "_pending": (raw_key, reg["scale_factor"], _tidy(scale), _tidy(offset), name, reg),

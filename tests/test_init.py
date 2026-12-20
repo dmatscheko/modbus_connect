@@ -1364,7 +1364,9 @@ async def test_setup_keeps_a_used_untested_bundled_file(hass: HomeAssistant) -> 
     assert copy.is_file()
     # the user is told once, with the reason, and confirms the notice away
     issue = ir.async_get(hass).async_get_issue(DOMAIN, "untested_file_kept_eastron-sdm630.yaml")
-    assert issue is not None and issue.is_fixable and issue.is_persistent
+    assert issue is not None
+    assert issue.is_fixable
+    assert issue.is_persistent
     assert issue.translation_placeholders == {
         "title": "Acme X1",
         "filename": "eastron-sdm630.yaml",

@@ -51,7 +51,8 @@ def test_convert_a_directory(library: Path, tmp_path: Path, capsys) -> None:
     # one file per map; the vendor folder keeps two maps of one model apart
     assert sorted(p.name for p in out.iterdir()) == ["mbmap-acme-x-1.yaml", "mbmap-other-x-1.yaml"]
     device = _load_file(out / "mbmap-acme-x-1.yaml", "mbmap-acme-x-1.yaml")
-    assert device.untested and [e.key for e in device.entities] == ["setpoint", "voltage"]
+    assert device.untested
+    assert [e.key for e in device.entities] == ["setpoint", "voltage"]
     text = (out / "mbmap-acme-x-1.yaml").read_text(encoding="utf-8")
     assert '#   maps/acme/x-1.mbmap.json, revision 2, status "official".' in text
     assert "# Do NOT move it into custom_components/modbus_connect/device_configs/" in text
@@ -128,7 +129,8 @@ def test_check_of_a_clean_map_reports_nothing(tmp_path: Path, capsys) -> None:
     assert cli.main(["--check", str(path)]) == 0
     out = capsys.readouterr().out
     assert "1 files, 0 could not be converted" in out
-    assert "By reason" not in out and "Registers left out" not in out
+    assert "By reason" not in out
+    assert "Registers left out" not in out
 
 
 def test_register_without_area_or_address_in_the_report() -> None:
@@ -162,10 +164,12 @@ def test_rules_of_a_sources_folder_apply(library: Path, tmp_path: Path, capsys) 
     assert cli.main(argv) == 1  # old.mbmap.json in that folder does not convert
     text = (out / "acme-x1.yaml").read_text(encoding="utf-8")
     assert "# Changed by your rules in sources/acme-x1/augment.yaml." in text
-    assert "# Rules that matched nothing" in text and "#   - remove where {'key': 'gone'}" in text
+    assert "# Rules that matched nothing" in text
+    assert "#   - remove where {'key': 'gone'}" in text
     german = _load_file(out / "acme-x1.yaml", "acme-x1.yaml", "de")
     voltage = next(e for e in german.entities if e.key == "voltage")
-    assert voltage.ha["name"] == "Spannung" and voltage.ha["icon"] == "mdi:flash"
+    assert voltage.ha["name"] == "Spannung"
+    assert voltage.ha["icon"] == "mdi:flash"
     assert german.prefix == "acme"
     # an empty folder of that name means: no rules (and it hides a bundled one)
     (folder / "augment.yaml").unlink()
@@ -210,4 +214,5 @@ def test_bundled_regenerates_only_what_sources_name(library: Path, monkeypatch, 
     assert written == [("acme-x1", "'maps/acme/x-1.mbmap.json' (local copy)")]
     captured = capsys.readouterr()
     assert "acme-x1: regenerated" in captured.out
-    assert "NOT regenerated" in captured.err and "acme-gone" in captured.err
+    assert "NOT regenerated" in captured.err
+    assert "acme-gone" in captured.err

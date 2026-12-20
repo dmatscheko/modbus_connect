@@ -88,6 +88,8 @@ KNOWN_OLD_KEYS = {
 }
 
 
+_YAML = ".yaml"
+
 def warn(filename: str, message: str) -> None:
     """Note something the conversion changed or left out. ``message`` starts
     with the entity key and a colon where it is about one entity."""
@@ -438,10 +440,10 @@ def filename_for(source: str) -> str:
     """The device file an upstream file is saved as when no sources folder
     claims it: mlg-<name>.yaml."""
     stem = source.rsplit("/", 1)[-1]
-    for suffix in (".yaml", ".yml"):
+    for suffix in (_YAML, ".yml"):
         if stem.lower().endswith(suffix):
             stem = stem[: -len(suffix)]
-    return f"{FILE_PREFIX}{slug(stem, '-') or 'device'}"[:120] + ".yaml"
+    return f"{FILE_PREFIX}{slug(stem, '-') or 'device'}"[:120] + _YAML
 
 
 IMPORTER = Importer(
@@ -449,7 +451,7 @@ IMPORTER = Importer(
     tag="mlg",
     title="modbus_local_gateway",
     url=URL,
-    suffixes=(".yaml", ".yml"),
+    suffixes=(_YAML, ".yml"),
     parse=parse,
     convert=convert,
     file_id=lambda _folder, name: name,
