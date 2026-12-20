@@ -8,6 +8,9 @@ first kind is supported.
 - [Untested device files](#untested-device-files) — automatic conversions of
   community files. They may be incomplete or wrong.
 
+A third list names what is not bundled but can be imported:
+[the manufacturers in the mbmap library](#importable-from-the-mbmap-library).
+
 A device that is in neither list needs a device file of its own: import one
 [online](importing_devices.md) if the mbmap library or modbus_local_gateway has it, or
 see [writing a device file](writing_a_device_file.md).
@@ -80,6 +83,25 @@ If you own one of these devices:
 
 The device picker also lists a *Test Model (DO NOT USE)*. It is an example file
 the project tests itself with, not a real device.
+
+## Importable from the mbmap library
+
+Beyond the bundled files, the setup dialog can
+[import a device file](importing_devices.md) from the
+[mbmap library](https://github.com/nobrega8/mbmap-library), a community
+collection of Modbus register maps. Many thanks to its maintainer for building
+the library, for releasing it into the public domain (CC0) and for proposing
+this import.
+
+These imports are **untested** in the same sense as the files above: the
+conversion is automatic and nobody here has run the result against the
+hardware. They are not bundled; a map is fetched when you import it.
+
+On 2026-12-20 the library held 859 maps from 222 manufacturers. The number
+after each name is how many maps that manufacturer has; the dialog always
+shows the library's current content, model by model.
+
+A. Eberle (1) · ABB (15) · Accuenergy (3) · Acquanativa (1) · Acrel (1) · Active Power (1) · Advantech (26) · AEPH do Brasil (3) · AERCO (1) · Ageon (2) · Alfa Instrumentos (4) · Alfen (1) · Algodue (4) · Allen-Bradley (1) · Altus (6) · Analo (3) · Arch (2) · ARIAN (1) · Armstrong (1) · ATO (2) · Autonics (1) · BEKO TECHNOLOGIES (1) · Belimo (4) · BMR (7) · Bosch Rexroth (1) · Brasiltec (1) · Bronkhorst (1) · BTicino (1) · Buderus (1) · BYD (1) · Bytronic (1) · Caipe (1) · Carlo Gavazzi (22) · CCK (1) · CET (4) · Chauvin Arnoux (3) · Chint (2) · Ciber (1) · Circutor (11) · Coester (1) · ComAp (1) · Contech (2) · Contemp (4) · Continental Control Systems (2) · Contrel (1) · Crompton (3) · CTM Electrónica (5) · Cummins (5) · D&T Technology (2) · Daikin (5) · Danfoss (5) · Datakom (1) · Deep Sea Electronics (3) · DEIF (1) · Delab (1) · Delta (6) · DENT Instruments (2) · Deye (1) · Digitrol (1) · Disproel (3) · DLG Automação (7) · Dualbase (1) · Eastron (13) · Eaton (5) · Electools (3) · Electrex (3) · Electro Industries (5) · Electron do Brasil (15) · Eletechsup (1) · Elmeasure (2) · Elnet (1) · Elspec (2) · Embrasul (1) · Emerson (1) · Endress+Hauser (1) · Entes (16) · EQUYSIS (1) · eTactica (1) · Eurotherm (2) · Exemys (18) · F&F (1) · Finder (3) · Flexit (1) · Forlong (1) · FoxESS (1) · Frako (1) · Fronius (4) · Fuji Electric (1) · GE (4) · GoodWe (1) · Grameyer (1) · Grant (1) · Growatt (2) · Grundfos (3) · Hager (1) · Herholdt Controls (3) · Heyuan (3) · HI Tecnologia (10) · Honeywell (1) · Huawei (2) · IEA (1) · IME (4) · Inepro Metering (3) · Integra (2) · Intesis (12) · INVT (2) · ISE (5) · Iskra (2) · Janitza (16) · Jiangsu Sfere Electric (3) · JK BMS (1) · JXCT (2) · KACO new energy (1) · Kael (11) · Kaspian (1) · KEBA (1) · Klemsan (5) · Kohler (7) · Korenix (3) · Kostal (2) · KROHNE (2) · KRON (4) · KVA (1) · Landis+Gyr (1) · Larsen & Toubro (1) · LaskaKit (1) · LC Technology (1) · Legrand (1) · LG (1) · Lifasa (2) · LinkedGo (1) · Lochinvar (2) · Lovato Electric (10) · LS Electric (1) · Lumel (2) · Líder Balanças (2) · Masibus (2) · Mayekawa (1) · Meatrol (4) · MENNEKES (1) · Mercato Automação (7) · Metaltex (4) · Microidea (2) · Midea (1) · Mikro (2) · Mitsubishi Electric (3) · Moxa (30) · Nettra (1) · Northern Design (2) · Novus (23) · Omron (2) · Orno (2) · Outback (1) · Panasonic (1) · Pextron (6) · Phoenix Contact (1) · Pilot (5) · Power-One (1) · Powerside (1) · Presys (7) · Produal (2) · PROSER (3) · Raedian (1) · Raritan (1) · Rayleigh Instruments (5) · REDZ (3) · Regin (1) · Reinhausen (4) · Rish (6) · SACI (3) · Samrello (5) · Samsung (2) · SATEC (1) · Schneider Electric (43) · Schrack (1) · Schweitzer Engineering Laboratories (1) · Secure (5) · Seeed Studio (1) · Selec (1) · Seneca (2) · Sensym (1) · Shelly (4) · SIBRATEC (1) · Siemens (12) · SIPEL (3) · Sistemas Industriales (1) · SMA (4) · SmartGen (4) · Smartprocess (1) · Socomec (19) · SolarEdge (2) · SolaX (2) · Solis (2) · Stiebel Eltron (1) · Sultech (2) · Sungrow (2) · SunSpec Alliance (2) · Tech OVN (1) · Tecnolog (3) · Teltonika (4) · Tense (2) · Therma (3) · Thermtronic (1) · Toshiba (1) · Treetech (7) · Trinity (4) · Unipi Technology (53) · Veris (4) · Victron Energy (11) · WAGO (1) · Waveshare (1) · Webasto (1) · WEG (25) · Weidmüller (1) · Wellpro (1) · West (1) · Woodward (1) · XY (1) · Yaskawa (5) · YTL (1) · Zhongsheng (1) · Ziegler (1)
 
 ## Reading the columns
 
