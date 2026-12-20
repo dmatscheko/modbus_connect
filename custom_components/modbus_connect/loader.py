@@ -8,7 +8,6 @@ their own (or override built-ins by using the same filename) in
 from __future__ import annotations
 
 import logging
-import os
 from collections.abc import Hashable
 from pathlib import Path
 from typing import Any
@@ -172,11 +171,19 @@ def _keep_untested(hass: HomeAssistant, filename: str) -> Path | None:
             return None
         target = Path(hass.config.config_dir) / USER_CONFIG_DIR / path.name
         target.parent.mkdir(parents=True, exist_ok=True)
-        # Written beside the target and renamed, so a half-written file never
-        # overrides the bundled one.
-        partial = target.with_name(f"{target.name}.part")
-        partial.write_text(_KEPT_NOTE + path.read_text(encoding="utf-8"), encoding="utf-8")
-        os.replace(partial, target)
+        text = _KEPT_NOTE + path.read_text(encoding="utf-8")
+        # A file of the user's is never overwritten: "x" creates the file or
+        # fails, whatever its name's case and whenever it appeared.
+        try:
+            with target.open("x", encoding="utf-8") as fh:
+                fh.write(text)
+        except FileExistsError:
+            return None
+        except OSError:
+            # Created here a moment ago, and incomplete: it must not stay and
+            # override the bundled file.
+            target.unlink(missing_ok=True)
+            raise
     except (OSError, UnicodeDecodeError, yaml.YAMLError) as err:
         # The bundled file still loads; the next setup tries again.
         _LOGGER.warning("Could not copy the untested device file %s to the user's folder: %s", path, err)

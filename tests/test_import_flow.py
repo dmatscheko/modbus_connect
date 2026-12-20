@@ -231,12 +231,15 @@ async def test_an_existing_file_is_kept_as_a_backup(hass: HomeAssistant, library
     assert result["type"] is FlowResultType.MENU
     assert (directory / "mbmap-acme-x-1.yaml.bak").read_text(encoding="utf-8") == "my own edits\n"
     assert "manufacturer: Acme" in (directory / "mbmap-acme-x-1.yaml").read_text(encoding="utf-8")
-    # the backup is not offered as a device, and the next import keeps the newest one
+    # the backup is not offered as a device, and the next import keeps both:
+    # no backup is ever overwritten
     result = await start(hass)
     result = await step(hass, result, {CONF_IMPORT_VENDOR: "Acme"})
     result = await step(hass, result, {CONF_IMPORT_FILE: SMALL_PATH})
+    assert "`mbmap-acme-x-1.yaml.bak2`" in result["description_placeholders"]["backup"]
     result = await step(hass, result, {})
-    assert "manufacturer: Acme" in (directory / "mbmap-acme-x-1.yaml.bak").read_text(encoding="utf-8")
+    assert (directory / "mbmap-acme-x-1.yaml.bak").read_text(encoding="utf-8") == "my own edits\n"
+    assert "manufacturer: Acme" in (directory / "mbmap-acme-x-1.yaml.bak2").read_text(encoding="utf-8")
 
 
 async def test_many_notes_are_cut_short(hass: HomeAssistant, library) -> None:
@@ -291,10 +294,23 @@ async def test_file_cannot_be_written(hass: HomeAssistant, library) -> None:
     result = await start(hass)
     result = await step(hass, result, {CONF_IMPORT_VENDOR: "Acme"})
     result = await step(hass, result, {CONF_IMPORT_FILE: SMALL_PATH})
-    with patch.object(Path, "write_text", side_effect=OSError("read-only")):
+    directory = Path(hass.config.config_dir) / DOMAIN
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "mbmap-acme-x-1.yaml").write_text("my own edits\n", encoding="utf-8")
+    real_open = Path.open
+
+    def opening(self, mode="r", **kwargs):
+        if mode == "x":
+            raise OSError("read-only")
+        return real_open(self, mode, **kwargs)
+
+    with patch.object(Path, "open", opening):
         result = await step(hass, result, {})
     assert result["step_id"] == "import_save"
     assert result["errors"] == {"base": "import_save_failed"}
+    # the user's file has its name and content back, and no backup is left over
+    assert (directory / "mbmap-acme-x-1.yaml").read_text(encoding="utf-8") == "my own edits\n"
+    assert not list(directory.glob("*.bak*"))
 
 
 async def test_reconfigure_does_not_offer_the_library(hass: HomeAssistant) -> None:

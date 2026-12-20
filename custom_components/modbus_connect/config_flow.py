@@ -72,6 +72,7 @@ from .importers.library import (
     async_fetch_catalog,
     async_fetch_import,
     async_save,
+    backup_path,
     local_slugs,
     summary,
     user_dir,
@@ -693,7 +694,8 @@ class ModbusConnectConfigFlow(ConfigFlow, domain=DOMAIN):
         if await self.hass.async_add_executor_job(path.exists):
             language = self.hass.config.language.split("-")[0].lower()
             note = _BACKUP_NOTE.get(language, _BACKUP_NOTE["en"])
-            backup = note.format(backup=f"{path.name}.bak")
+            kept = await self.hass.async_add_executor_job(backup_path, path)
+            backup = note.format(backup=kept.name)
         entry = self._import_entry
         return self.async_show_form(
             step_id="import_save",

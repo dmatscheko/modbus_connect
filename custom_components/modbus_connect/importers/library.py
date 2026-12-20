@@ -261,16 +261,42 @@ def _rebuild(hass_dir: Path, pending: Import, groups: list[str]) -> Import:
     return _build(hass_dir, pending.key, pending.conversion, pending.source, groups)
 
 
-def _save(pending: Import) -> bool:
-    """Write the device file; True when an older file of that name was kept as
-    ``<name>.bak`` (it may hold the user's edits). Runs in the executor."""
+def backup_path(path: Path) -> Path:
+    """Where the file at ``path`` is kept when an import takes its name: the
+    first of ``<name>.bak``, ``<name>.bak2``, ``<name>.bak3`` … that does not
+    exist, so that an older backup is never lost either. Reads the folder."""
+    number = 1
+    while True:
+        backup = path.with_name(f"{path.name}.bak{number if number > 1 else ''}")
+        if not backup.exists():
+            return backup
+        number += 1
+
+
+def _save(pending: Import) -> Path | None:
+    """Write the device file. Nothing of the user's is ever overwritten: an
+    older file of that name (it may hold the user's edits) is first moved to a
+    backup name that is free, and that path is returned. Runs in the executor."""
     path = pending.path
     path.parent.mkdir(parents=True, exist_ok=True)
-    replaced = path.exists()
-    if replaced:
-        path.replace(path.with_name(f"{path.name}.bak"))
-    path.write_text(pending.built.text, encoding="utf-8")
-    return replaced
+    backup = None
+    if path.exists():
+        backup = backup_path(path)
+        path.rename(backup)
+    try:
+        # "x": fails rather than overwrites, should a file have appeared meanwhile.
+        with path.open("x", encoding="utf-8") as fh:
+            fh.write(pending.built.text)
+    except FileExistsError:
+        raise
+    except OSError:
+        # Nothing was saved: drop the incomplete file and give the user's
+        # file its name back.
+        path.unlink(missing_ok=True)
+        if backup is not None:
+            backup.rename(path)
+        raise
+    return backup
 
 
 async def async_save(hass: HomeAssistant, pending: Import, groups: list[str]) -> Path:
@@ -280,11 +306,11 @@ async def async_save(hass: HomeAssistant, pending: Import, groups: list[str]) ->
     try:
         if groups and pending.conversion is not None and not pending.built.augmented:
             pending = await hass.async_add_executor_job(_rebuild, user_dir(hass), pending, groups)
-        replaced = await hass.async_add_executor_job(_save, pending)
+        backup = await hass.async_add_executor_job(_save, pending)
     except (OSError, ValueError, DeviceSchemaError) as err:
         raise LibraryError("import_save_failed", f"{pending.path}: {err}") from err
-    if replaced:
-        _LOGGER.info("Replaced %s; the previous file is kept as %s.bak", pending.path, pending.path.name)
+    if backup:
+        _LOGGER.info("Replaced %s; the previous file is kept as %s", pending.path, backup.name)
     return pending.path
 
 

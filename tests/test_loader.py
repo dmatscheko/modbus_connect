@@ -130,7 +130,6 @@ async def test_a_used_untested_bundled_file_becomes_a_user_file(hass: HomeAssist
     text = target.read_text(encoding="utf-8")
     bundled = (BUILTIN_DIR / "eastron-sdm630.yaml").read_text(encoding="utf-8")
     assert text.startswith("# Copied to this folder by Modbus Connect") and text.endswith(bundled)
-    assert not list(user_dir(hass).glob("*.part"))
     # the copy is the file that loads now, and it is still marked untested
     device = await async_load_device(hass, "eastron-sdm630.yaml")
     assert device.untested
@@ -156,8 +155,41 @@ async def test_a_copy_that_fails_leaves_the_bundled_file_in_use(
 
     from custom_components.modbus_connect.loader import async_keep_untested
 
-    with patch("custom_components.modbus_connect.loader.os.replace", side_effect=OSError("full")):
+    class Full:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def write(self, text):
+            raise OSError("full")
+
+    real_open = Path.open
+
+    def opening(self, mode="r", **kwargs):
+        if mode == "x":
+            real_open(self, mode, **kwargs).close()
+            return Full()
+        return real_open(self, mode, **kwargs)
+
+    with patch.object(Path, "open", opening):
         assert await async_keep_untested(hass, "eastron-sdm630.yaml") is None
     assert "Could not copy the untested device file" in caplog.text
     assert not (user_dir(hass) / "eastron-sdm630.yaml").exists()
     assert (await async_load_device(hass, "eastron-sdm630.yaml")).untested
+
+
+async def test_the_copy_never_overwrites_a_file_of_the_user(hass: HomeAssistant) -> None:
+    """Whatever is in the user's folder under that name stays as it is — also a
+    file the device list does not show, and one that appears at the last moment."""
+    from unittest.mock import patch
+
+    from custom_components.modbus_connect import loader
+
+    target = user_dir(hass) / "eastron-sdm630.yaml"
+    target.write_text("my own heavily edited file\n", encoding="utf-8")
+    # even if the lookup does not see the user's file, the write refuses
+    with patch.object(loader, "_discover", return_value={"eastron-sdm630.yaml": loader.BUILTIN_DIR / "eastron-sdm630.yaml"}):
+        assert await loader.async_keep_untested(hass, "eastron-sdm630.yaml") is None
+    assert target.read_text(encoding="utf-8") == "my own heavily edited file\n"
