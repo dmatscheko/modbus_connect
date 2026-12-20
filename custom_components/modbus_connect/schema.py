@@ -50,6 +50,7 @@ from .models import (
     DEFAULT_MAX_READ,
     FLOAT_TYPES,
     PLATFORMS,
+    SIGNED_TYPES,
     SWAP_MODES,
     TABLES,
     TEMPLATE_PLATFORMS,
@@ -138,6 +139,7 @@ _MODBUS_KEYS = {
     "write_always",
     "rectify_time",
     "read_modify_write",
+    "invalid_values",
     "max_change",
     "never_resets",
     "scan_interval",
@@ -649,6 +651,8 @@ def _parse_entity(ctx: _Ctx, key: str, raw: Any, table: str) -> EntityDef:
     if read_modify_write and (mask is None or count != 1):
         raise ctx.fail("'read_modify_write' requires a 'mask' on a single register")
 
+    invalid_values = _parse_invalid_values(ctx, raw.get("invalid_values"), typ, sum_scale)
+
     max_change = raw.get("max_change")
     if max_change is not None:
         max_change = _number(ctx, "max_change", max_change)
@@ -719,6 +723,7 @@ def _parse_entity(ctx: _Ctx, key: str, raw: Any, table: str) -> EntityDef:
         write_always=write_always,
         rectify_time=rectify_time,
         read_modify_write=read_modify_write,
+        invalid_values=invalid_values,
         max_change=max_change,
         never_resets=_bool(ctx, raw, "never_resets"),
         scan_interval=scan_interval,
@@ -837,7 +842,10 @@ def _parse_conversions(
     if offset is not None:
         offset = _number(ctx, "offset", offset)
 
-    value_map = _parse_int_str_map(ctx, "map", raw.get("map"))
+    # A signed register decodes to a negative number, which a map may name.
+    value_map = _parse_int_str_map(
+        ctx, "map", raw.get("map"), signed=typ in SIGNED_TYPES and mask is None
+    )
     flags = _parse_int_str_map(ctx, "flags", raw.get("flags"), max_key=16 * count - 1)
 
     numeric_conversions = [
@@ -853,6 +861,26 @@ def _parse_conversions(
     if (value_map or flags) and (multiplier is not None or offset is not None):
         raise ctx.fail("'map'/'flags' cannot be combined with multiplier/offset")
     return mask, multiplier, offset, value_map, flags
+
+
+def _parse_invalid_values(
+    ctx: _Ctx, raw: Any, typ: str, sum_scale: tuple[float, ...] | None
+) -> frozenset[int]:
+    """Raw integer values that mean "no reading" (see EntityDef.invalid_values)."""
+    if raw is None:
+        return frozenset()
+    if typ not in TYPE_BITS or typ in FLOAT_TYPES or sum_scale is not None:
+        raise ctx.fail("'invalid_values' needs a plain integer type (no float, string, bit table or sum_scale)")
+    if not isinstance(raw, list) or not raw:
+        raise ctx.fail("'invalid_values' must be a non-empty list of integers")
+    bits = TYPE_BITS[typ]
+    lo, hi = (-(1 << (bits - 1)), (1 << (bits - 1)) - 1) if typ in SIGNED_TYPES else (0, (1 << bits) - 1)
+    for value in raw:
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise ctx.fail(f"'invalid_values' entries must be integers, got {value!r}")
+        if not lo <= value <= hi:
+            raise ctx.fail(f"'invalid_values' entry {value} does not fit {typ} ({lo}..{hi})")
+    return frozenset(raw)
 
 
 def _derive_count(
@@ -938,7 +966,7 @@ def _parse_write_value(ctx: _Ctx, raw: Any) -> Any:
 
 
 def _parse_int_str_map(
-    ctx: _Ctx, name: str, raw: Any, max_key: int | None = None
+    ctx: _Ctx, name: str, raw: Any, max_key: int | None = None, signed: bool = False
 ) -> dict[int, str] | None:
     if raw is None:
         return None
@@ -946,7 +974,9 @@ def _parse_int_str_map(
         raise ctx.fail(f"'{name}' must be a non-empty mapping of integer -> text")
     out: dict[int, str] = {}
     for k, v in raw.items():
-        if isinstance(k, bool) or not isinstance(k, int) or k < 0:
+        if isinstance(k, bool) or not isinstance(k, int):
+            raise ctx.fail(f"'{name}' keys must be integers, got {k!r}")
+        if k < 0 and not signed:
             raise ctx.fail(f"'{name}' keys must be non-negative integers, got {k!r}")
         if max_key is not None and k > max_key:
             raise ctx.fail(f"'{name}' key {k} out of range (bit numbers are 0-indexed)")

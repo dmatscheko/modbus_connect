@@ -63,11 +63,13 @@ Everything lives in `custom_components/modbus_connect/`:
 | `coordinator.py` | Polling, cache, backoff, quarantine, writes |
 | `entity.py` + platform modules | Thin entity classes, including the template-driven `climate.py`, `fan.py`, `cover.py`, `light.py` |
 | `config_flow.py` | Setup, reconfigure and options dialogs |
+| `mbmap.py` | Converts an mbmap register map into a device file (pure) |
+| `mbmap_library.py` | Downloads the mbmap library's index and maps for the setup dialog, and saves the result |
 | `diagnostics.py`, `issues.py` | The diagnostics download and repair issues |
 | `device_configs/` | The bundled device files — **generated**, see below |
 
-`models.py`, `codec.py` and `planner.py` have no Home Assistant imports and are
-tested standalone. `tests/test_e2e_server.py` proves the transaction counts
+`models.py`, `codec.py`, `planner.py` and `mbmap.py` have no Home Assistant
+imports and are tested standalone. `tests/test_e2e_server.py` proves the transaction counts
 against a real TCP server.
 
 The device-file format these modules implement is documented in the

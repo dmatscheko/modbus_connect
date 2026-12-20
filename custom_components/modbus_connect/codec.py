@@ -108,7 +108,7 @@ def decode(defn: EntityDef, raw: list[int] | list[bool] | bool) -> object:
     """Convert raw register words / coil bits into the entity's value.
 
     Returns ``None`` for values that cannot be interpreted (NaN floats,
-    integers missing from ``map``); the entity's state is then unknown (it
+    integers missing from ``map``, the entity's ``invalid_values``); the entity's state is then unknown (it
     stays available — the device did answer).
     """
     if defn.table in BIT_TABLES:
@@ -147,6 +147,9 @@ def decode(defn: EntityDef, raw: list[int] | list[bool] | bool) -> object:
         if single is None:
             return None
         num = single[0]
+
+    if defn.invalid_values and num in defn.invalid_values:
+        return None
 
     if defn.mask is not None:
         num = (int(num) & defn.mask) >> _mask_shift(defn.mask)

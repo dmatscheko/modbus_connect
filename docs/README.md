@@ -16,6 +16,7 @@ New here? The [main README](../README.md) covers installation and setup.
 
 | Page | What it answers |
 | --- | --- |
+| [Importing from the mbmap library](mbmap_import.md) | Getting a first, untested device file from an online register map; what is converted and what is not |
 | [Writing a device file](writing_a_device_file.md) | From the register list to a working file, step by step |
 | [Device file reference](device_files.md) | Every key of the format |
 | [Modbus Scanner guide](../support/modbus_scanner/README.md) | The browser tool for exploring a device and generating a file |

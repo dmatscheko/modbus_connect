@@ -1,0 +1,732 @@
+"""mbmap register maps through the converter and the device schema."""
+
+import copy
+
+import pytest
+import yaml
+from homeassistant.components.sensor import DEVICE_CLASS_UNITS, SensorDeviceClass
+
+from custom_components.modbus_connect import codec, mbmap
+from custom_components.modbus_connect.loader import _UniqueKeyLoader
+from custom_components.modbus_connect.schema import parse_device
+from custom_components.modbus_connect.sensor import ModbusConnectTemplateSensor
+
+from .fakes import FakeClient, FakeTime, make_coordinator
+
+
+def make(registers, **top):
+    return {"mbmap": 2, "vendor": "Example Corp", "model": "EM-100", "registers": registers, **top}
+
+
+def convert(registers, **top):
+    """Convert, and prove the result loads: render it and parse it like the loader."""
+    conversion = mbmap.convert(make(registers, **top))
+    text = mbmap.render_yaml(conversion.data, ["a header", "", "second line"])
+    device = parse_device(yaml.load(text, Loader=_UniqueKeyLoader), conversion.filename)
+    return conversion, device
+
+
+def entity_of(conversion, key):
+    for table in mbmap.TABLES:
+        if key in conversion.data.get(table, {}):
+            return conversion.data[table][key]
+    raise KeyError(key)
+
+
+def defn_of(device, key):
+    return next(e for e in device.entities if e.key == key)
+
+
+def test_device_block_and_filename():
+    conversion, device = convert(
+        [{"name": "Voltage", "area": "input", "address": 0, "type": "float32", "unit": "V"}],
+        unit_id=3, max_read_registers=40, revision=4, x_status="official",
+        description="A meter.", port=1502, baudrate=19200, parity="E", databits=8,
+        stopbits=1, protocol="rtu",
+    )
+    assert conversion.filename == "mbmap-example-corp-em-100.yaml"
+    assert conversion.data["device"] == {
+        "manufacturer": "Example Corp", "model": "EM-100", "untested": True,
+        "modbus_id": 3, "max_register_read": 40,
+    }
+    assert list(conversion.data) == ["device", "input"]  # device: stays first
+    assert (conversion.status, conversion.revision, conversion.description) == (
+        "official", 4, "A meter.")
+    assert conversion.connection == {
+        "port": 1502, "baudrate": 19200, "parity": "E", "bytesize": 8, "stopbits": 1,
+        "protocol": "rtu",
+    }
+    assert (conversion.entities, conversion.registers, conversion.skipped) == (1, 1, 0)
+    assert device.untested and device.modbus_id == 3 and device.max_read == 40
+
+
+def test_read_limit_defaults_to_the_formats_125_and_bad_values_are_ignored():
+    conversion, _ = convert(
+        [{"name": "A", "area": "holding", "address": 0, "type": "uint16"}],
+        unit_id=999, max_read_registers=500, port=0, baudrate=-1, parity="X", vendor=" ",
+    )
+    assert conversion.data["device"] == {
+        "manufacturer": "Unknown", "model": "EM-100", "untested": True, "max_register_read": 125,
+    }
+    assert conversion.connection == {}
+
+
+def test_rendered_header_is_a_comment_block():
+    text = mbmap.render_yaml({"device": {"manufacturer": "A"}}, ["one", "", "two"])
+    assert text.startswith("# one\n#\n# two\n\ndevice:\n")
+    assert mbmap.render_yaml({"a": 1}, []) == "a: 1\n"
+
+
+def test_address_base_and_string_addresses():
+    conversion, _ = convert(
+        [
+            {"name": "Hex", "area": "holding", "address": "0x0410", "type": "uint16"},
+            {"name": "Decimal text", "area": "holding", "address": "12", "type": "uint16"},
+            {"name": "Whole float", "area": "holding", "address": 20.0, "type": "uint16"},
+        ],
+        address_base=1,
+    )
+    assert entity_of(conversion, "hex")["address"] == 0x040F
+    assert entity_of(conversion, "decimal_text")["address"] == 11
+    assert entity_of(conversion, "whole_float")["address"] == 19
+
+
+@pytest.mark.parametrize(
+    ("byte_order", "word_order", "type_name", "swap"),
+    [
+        ("big", "big", "float32", None),
+        ("little", "big", "float32", "byte"),
+        ("big", "little", "float32", "word"),
+        ("little", "little", "float32", "word_byte"),
+        ("big", "little", "uint16", None),  # one register has no word order
+        ("little", "little", "uint16", "byte"),
+    ],
+)
+def test_byte_and_word_order(byte_order, word_order, type_name, swap):
+    conversion, _ = convert(
+        [{"name": "V", "area": "input", "address": 0, "type": type_name}],
+        byte_order=byte_order, word_order=word_order,
+    )
+    assert entity_of(conversion, "v").get("swap") == swap
+
+
+def test_register_order_overrides_the_file_and_decodes():
+    _, device = convert(
+        [{"name": "V", "area": "input", "address": 0, "type": "float32", "word_order": "little"}]
+    )
+    # 1.0 = 0x3F800000, low word first on the wire
+    assert codec.decode(defn_of(device, "v"), [0x0000, 0x3F80]) == 1
+
+
+def test_sensor_unit_class_and_precision():
+    conversion, _ = convert(
+        [
+            {"name": "Voltage", "area": "input", "address": 0, "type": "uint16", "scale": 0.1,
+             "unit": "V"},
+            {"name": "Energy", "area": "input", "address": 1, "type": "uint32", "unit": "kWh"},
+            {"name": "Reactive", "area": "input", "address": 3, "type": "int16", "unit": "kVAr",
+             "offset": -5},
+            {"name": "Humidity", "area": "input", "address": 4, "type": "uint16", "unit": "%RH"},
+            {"name": "Speed", "area": "input", "address": 5, "type": "uint16", "unit": "rpm"},
+            {"name": "Code", "area": "input", "address": 6, "type": "uint16", "unit": "----"},
+            {"name": "Plain", "area": "input", "address": 7, "type": "uint16", "scale": 0},
+        ]
+    )
+    assert entity_of(conversion, "voltage") == {
+        "address": 0, "multiplier": 0.1,
+        "ha": {"platform": "sensor", "unit_of_measurement": "V", "device_class": "voltage",
+               "state_class": "measurement", "precision": 1, "name": "Voltage"},
+    }
+    assert entity_of(conversion, "energy")["ha"]["state_class"] == "total_increasing"
+    reactive = entity_of(conversion, "reactive")
+    assert reactive["offset"] == -5 and reactive["type"] == "int16"
+    assert reactive["ha"]["unit_of_measurement"] == "kvar"
+    assert reactive["ha"]["device_class"] == "reactive_power"
+    assert entity_of(conversion, "humidity")["ha"]["device_class"] == "humidity"
+    assert entity_of(conversion, "humidity")["ha"]["unit_of_measurement"] == "%"
+    assert entity_of(conversion, "speed")["ha"] == {
+        "platform": "sensor", "unit_of_measurement": "rpm", "state_class": "measurement",
+        "name": "Speed"}
+    assert entity_of(conversion, "code")["ha"] == {"platform": "sensor", "name": "Code"}
+    assert "multiplier" not in entity_of(conversion, "plain")  # a scale of 0 means none
+
+
+def test_every_unit_class_is_one_home_assistant_accepts():
+    for unit, (device_class, _state_class) in mbmap.UNIT_CLASSES.items():
+        assert unit in DEVICE_CLASS_UNITS[SensorDeviceClass(device_class)], unit
+
+
+def test_bit_tables():
+    conversion, _ = convert(
+        [
+            {"name": "Input", "area": "discrete", "address": 0, "type": "bool"},
+            {"name": "Relay", "area": "coil", "address": 0, "type": "bool", "access": "RW"},
+            {"name": "Coil state", "area": "coil", "address": 1, "type": "bool"},
+            {"name": "Reset energy", "area": "coil", "address": 2, "type": "bool", "access": "W"},
+            {"name": "Output 3", "area": "coil", "address": 3, "type": "bool", "access": "W"},
+            {"name": "Odd", "area": "discrete", "address": 4, "type": "bool", "access": "RW"},
+            {"name": "Lost", "area": "discrete", "address": 5, "type": "bool", "access": "W"},
+            {"name": "Wrong", "area": "coil", "address": 6, "type": "uint16"},
+        ]
+    )
+    assert entity_of(conversion, "input")["ha"]["platform"] == "binary_sensor"
+    assert entity_of(conversion, "relay")["ha"]["platform"] == "switch"
+    assert entity_of(conversion, "coil_state")["ha"]["platform"] == "binary_sensor"
+    assert entity_of(conversion, "reset_energy") == {
+        "address": 2, "write_value": True, "ha": {"platform": "button", "name": "Reset energy"}}
+    assert entity_of(conversion, "output_3") == {
+        "address": 3, "static_value": False, "ha": {"platform": "switch", "name": "Output 3"}}
+    assert entity_of(conversion, "odd")["ha"]["platform"] == "binary_sensor"
+    assert conversion.skipped == 2
+    assert conversion.platforms == {"binary_sensor": 3, "button": 1, "switch": 2}
+
+
+def test_bool_bits_of_a_register():
+    conversion, device = convert(
+        [
+            {"name": "Alarm", "area": "input", "address": 5, "type": "bool", "bit": 3},
+            {"name": "Enable", "area": "holding", "address": 6, "type": "bool", "bit": 15,
+             "access": "RW", "byte_order": "little"},
+            {"name": "Whole", "area": "holding", "address": 7, "type": "bool", "access": "RW"},
+            {"name": "Command", "area": "holding", "address": 8, "type": "bool", "access": "W"},
+            {"name": "Odd", "area": "input", "address": 9, "type": "bool", "bit": 0,
+             "access": "RW"},
+            {"name": "Blind bit", "area": "holding", "address": 10, "type": "bool", "bit": 1,
+             "access": "W"},
+            {"name": "Bad bit", "area": "holding", "address": 11, "type": "bool", "bit": 16},
+            {"name": "Lost", "area": "input", "address": 12, "type": "bool", "access": "W"},
+        ]
+    )
+    assert entity_of(conversion, "alarm") == {
+        "address": 5, "mask": 8, "ha": {"platform": "binary_sensor", "name": "Alarm"}}
+    assert entity_of(conversion, "enable") == {
+        "address": 6, "mask": 0x8000, "swap": "byte", "read_modify_write": True,
+        "ha": {"platform": "switch", "entity_category": "config", "name": "Enable"}}
+    assert "mask" not in entity_of(conversion, "whole")
+    assert entity_of(conversion, "command")["static_value"] is False
+    assert entity_of(conversion, "odd")["ha"]["platform"] == "binary_sensor"
+    assert conversion.skipped == 3
+    assert codec.decode(defn_of(device, "alarm"), [0b1000]) == 1
+
+
+def test_strings():
+    conversion, _ = convert(
+        [
+            {"name": "Serial", "area": "holding", "address": 0, "type": "string", "length": 8,
+             "role": "serial"},
+            {"name": "Label", "area": "holding", "address": 8, "type": "string", "length": 4,
+             "access": "RW", "byte_order": "little"},
+            {"name": "Odd", "area": "input", "address": 0, "type": "string", "length": 2,
+             "access": "RW"},
+            {"name": "No length", "area": "holding", "address": 20, "type": "string"},
+            {"name": "Too long", "area": "holding", "address": 30, "type": "string",
+             "length": 126},
+            {"name": "Message", "area": "holding", "address": 40, "type": "string", "length": 2,
+             "access": "W"},
+            {"name": "FTP Password", "area": "holding", "address": 50, "type": "string",
+             "length": 8, "access": "W"},
+            {"name": "Lost", "area": "input", "address": 60, "type": "string", "length": 2,
+             "access": "W"},
+        ]
+    )
+    assert entity_of(conversion, "message") == {
+        "address": 40, "type": "string", "count": 2, "static_value": "",
+        "ha": {"platform": "text", "entity_category": "config", "name": "Message"}}
+    assert entity_of(conversion, "ftp_password")["ha"]["mode"] == "password"
+    assert "1 x is a string without a length (No length)" in conversion.notes
+    assert entity_of(conversion, "serial") == {
+        "address": 0, "type": "string", "count": 8,
+        "ha": {"platform": "sensor", "name": "Serial", "entity_category": "diagnostic"}}
+    assert entity_of(conversion, "label") == {
+        "address": 8, "type": "string", "count": 4, "swap": "byte",
+        "ha": {"platform": "text", "entity_category": "config", "name": "Label"}}
+    assert entity_of(conversion, "odd")["ha"]["platform"] == "sensor"
+    assert conversion.data["device"]["serial_number"] == "{{ serial }}"
+    assert conversion.skipped == 3
+
+
+def test_writable_number_takes_its_limits_from_the_map():
+    conversion, _ = convert(
+        [{"name": "Setpoint", "area": "holding", "address": 100, "type": "uint16", "scale": 0.1,
+          "unit": "degC", "access": "RW", "write_min": 5, "write_max": 30}]
+    )
+    assert entity_of(conversion, "setpoint") == {
+        "address": 100, "multiplier": 0.1,
+        "ha": {"platform": "number", "entity_category": "config", "min": 5, "max": 30,
+               "step": 0.1, "mode": "box", "unit_of_measurement": "°C", "name": "Setpoint"},
+    }
+    assert conversion.notes == []
+
+
+@pytest.mark.parametrize(
+    ("register", "low", "high", "step"),
+    [
+        ({"type": "uint16"}, 0, 65535, 1),
+        ({"type": "int16", "scale": 0.1}, -3276.8, 3276.7, 0.1),
+        ({"type": "uint16", "scale": -1, "offset": 10}, -65525, 10, 1),
+        ({"type": "uint16", "write_min": 10}, 10, 65535, 1),
+        ({"type": "uint16", "write_max": 10}, 0, 10, 1),
+        ({"type": "uint16", "write_min": 9, "write_max": 3}, 0, 65535, 1),  # nonsense limits
+        ({"type": "uint16", "write_min": True}, 0, 65535, 1),
+        ({"type": "uint32"}, 0, 4294967295, 1),
+        ({"type": "float32"}, -1e12, 1e12, 0.001),
+        ({"type": "uint16", "bit": 4, "bits": 3}, 0, 7, 1),
+    ],
+)
+def test_writable_number_without_limits_stays_writable(register, low, high, step):
+    conversion, _ = convert(
+        [{"name": "Setting", "area": "holding", "address": 0, "access": "RW", **register}]
+    )
+    ha = entity_of(conversion, "setting")["ha"]
+    assert (ha["platform"], ha["min"], ha["max"], ha["step"]) == ("number", low, high, step)
+    assert len(conversion.notes) == 1 and "data type can hold" in conversion.notes[0]
+
+
+def test_small_range_keeps_the_slider():
+    conversion, _ = convert(
+        [{"name": "Level", "area": "holding", "address": 0, "type": "uint16", "access": "RW",
+          "write_min": 0, "write_max": 100}]
+    )
+    assert "mode" not in entity_of(conversion, "level")["ha"]
+
+
+def test_bit_fields():
+    conversion, device = convert(
+        [
+            {"name": "Alarm A", "area": "holding", "address": 100, "type": "uint16", "bit": 12,
+             "bits": 4, "enum": {"0": "None", "1": "High"}},
+            {"name": "Mode", "area": "holding", "address": 100, "type": "uint16", "bit": 0,
+             "bits": 2, "access": "RW", "enum": {"0": "Off", "1": "On"}},
+            {"name": "Level", "area": "holding", "address": 101, "type": "uint16", "bit": 4,
+             "bits": 4, "access": "RW"},
+            {"name": "Whole", "area": "holding", "address": 102, "type": "uint16", "bit": 0,
+             "bits": 16},
+            {"name": "Wide", "area": "holding", "address": 103, "type": "uint32", "bit": 20,
+             "bits": 4, "access": "RW"},
+            {"name": "Signed", "area": "holding", "address": 105, "type": "int16", "bit": 2},
+            {"name": "Blind", "area": "holding", "address": 106, "type": "uint16", "bit": 2,
+             "access": "W"},
+            {"name": "Overflow", "area": "holding", "address": 107, "type": "uint16", "bit": 14,
+             "bits": 4},
+        ]
+    )
+    assert entity_of(conversion, "alarm_a")["mask"] == 0xF000
+    assert codec.decode(defn_of(device, "alarm_a"), [0x1000]) == "High"
+    mode = entity_of(conversion, "mode")
+    assert mode["read_modify_write"] is True and mode["ha"]["platform"] == "select"
+    level = entity_of(conversion, "level")
+    assert (level["mask"], level["ha"]["max"], level["read_modify_write"]) == (0x00F0, 15, True)
+    assert "mask" not in entity_of(conversion, "whole")
+    wide = entity_of(conversion, "wide")  # a masked write needs a single register
+    assert wide["ha"]["platform"] == "sensor" and "read_modify_write" not in wide
+    assert "mask" not in entity_of(conversion, "signed")
+    assert conversion.skipped == 2
+
+
+def test_translation_tables():
+    conversion, device = convert(
+        [
+            {"name": "State", "area": "holding", "address": 0, "type": "uint16", "enum": "run",
+             "scale": 0.1, "unit": "V"},
+            {"name": "Mode", "area": "holding", "address": 1, "type": "int16", "access": "RW",
+             "enum": {"-1": "Fault", "0x1": "Run", "2": "Run", "x": "junk", "3": ""}},
+            {"name": "Unsigned", "area": "holding", "address": 2, "type": "uint16",
+             "enum": {"-1": "never", "0": "Zero"}},
+            {"name": "Missing table", "area": "holding", "address": 3, "type": "uint16",
+             "enum": "nope"},
+            {"name": "Empty table", "area": "holding", "address": 4, "type": "uint16",
+             "enum": {"x": "junk"}},
+        ],
+        enums={"run": {"0": "Stopped", "1": "Running"}},
+    )
+    state = entity_of(conversion, "state")
+    # compared with the raw value: the scale does not apply, and it has no unit
+    assert state == {"address": 0, "map": {0: "Stopped", 1: "Running"},
+                     "ha": {"platform": "sensor", "name": "State"}}
+    mode = entity_of(conversion, "mode")
+    assert mode["map"] == {-1: "Fault", 1: "Run (1)", 2: "Run (2)"}  # unique for the select
+    assert mode["ha"]["platform"] == "select"
+    assert entity_of(conversion, "unsigned")["map"] == {0: "Zero"}
+    assert "map" not in entity_of(conversion, "missing_table")
+    assert "map" not in entity_of(conversion, "empty_table")
+    assert any("translation table" in note for note in conversion.notes)
+    assert codec.decode(defn_of(device, "mode"), [0xFFFF]) == "Fault"
+
+
+def test_write_only_registers_show_what_was_written():
+    conversion, _ = convert(
+        [
+            {"name": "Command", "area": "holding", "address": 0, "type": "uint16", "access": "W",
+             "enum": {"1": "Start", "2": "Stop"}},
+            {"name": "Target", "area": "holding", "address": 1, "type": "uint16", "access": "W",
+             "write_min": 10, "write_max": 20},
+            {"name": "Free", "area": "holding", "address": 2, "type": "int16", "access": "W"},
+            {"name": "Lost", "area": "input", "address": 3, "type": "uint16", "access": "W"},
+            {"name": "Odd", "area": "input", "address": 4, "type": "uint16", "access": "RW"},
+        ]
+    )
+    assert entity_of(conversion, "command")["static_value"] == "Start"
+    assert entity_of(conversion, "target")["static_value"] == 10  # 0 is outside 10-20
+    assert entity_of(conversion, "free")["static_value"] == 0
+    assert entity_of(conversion, "odd")["ha"]["platform"] == "sensor"
+    assert conversion.skipped == 1
+
+
+def test_sentinels_become_invalid_values():
+    conversion, device = convert(
+        [
+            {"name": "Temp", "area": "input", "address": 0, "type": "int16", "scale": 0.1},
+            {"name": "Count", "area": "input", "address": 1, "type": "uint16",
+             "enum": {"0xFFFF": "Off"}},
+            {"name": "Field", "area": "input", "address": 2, "type": "uint16", "bit": 0,
+             "bits": 4},
+            {"name": "Setting", "area": "holding", "address": 3, "type": "uint16",
+             "access": "RW"},
+            {"name": "Float", "area": "input", "address": 4, "type": "float32"},
+        ],
+        sentinels={
+            "int16": {"0x8000": "Unimplemented", "0x7FFF": "Over range", "x": "junk",
+                      "70000": "does not fit"},
+            "uint16": {"0xFFFF": "Unimplemented", "0xFFFE": "Over range"},
+            "float32": {"0": "not allowed"},
+            "uint32": "junk",
+        },
+    )
+    assert entity_of(conversion, "temp")["invalid_values"] == [-32768, 32767]
+    assert entity_of(conversion, "count")["invalid_values"] == [0xFFFE]  # the enum label wins
+    assert "invalid_values" not in entity_of(conversion, "field")
+    assert "invalid_values" not in entity_of(conversion, "setting")
+    assert "invalid_values" not in entity_of(conversion, "float")
+    assert codec.decode(defn_of(device, "temp"), [0x8000]) is None
+    assert codec.decode(defn_of(device, "temp"), [215]) == 21.5
+
+
+SUNSPEC = [
+    {"name": "AC power", "group": "AC", "area": "holding", "address": 40083, "type": "int16",
+     "unit": "W", "scale_factor": "W_SF"},
+    {"name": "W_SF", "area": "holding", "address": 40084, "type": "int16"},
+    {"name": "Energy", "area": "holding", "address": 40085, "type": "uint32", "unit": "Wh",
+     "scale_factor": "WH_SF", "scale": 0.5, "offset": 2, "access": "RW"},
+    {"name": "WH_SF", "area": "holding", "address": 40087, "type": "uint16"},
+]
+
+
+def test_scale_factor_becomes_a_template_over_two_internal_registers():
+    conversion, _ = convert(SUNSPEC, sentinels={"int16": {"0x8000": "Unimplemented"}})
+    assert entity_of(conversion, "ac_power_raw") == {
+        "address": 40083, "type": "int16", "invalid_values": [-32768], "internal": True}
+    assert entity_of(conversion, "w_sf") == {
+        "address": 40084, "internal": True, "type": "int16", "invalid_values": [-32768]}
+    template = conversion.data["template"]
+    assert template["ac_power"]["ha"] == {
+        "platform": "sensor", "unit_of_measurement": "W", "device_class": "power",
+        "state_class": "measurement", "name": "AC power"}
+    assert "ac_power_raw * 10 ** w_sf" in template["ac_power"]["state"]
+    assert "energy_raw * 10 ** wh_sf * 0.5 + 2" in template["energy"]["state"]
+    assert conversion.entities == 2  # the exponent registers are read, not shown
+    assert any("scale factor register: read-only" in note for note in conversion.notes)
+
+
+async def test_scale_factor_template_at_runtime(hass, monkeypatch):
+    _, device = convert(SUNSPEC, sentinels={"int16": {"0x8000": "Unimplemented"}})
+    client = FakeClient({40083: 1234, 40084: 0xFFFE, 40085: 0, 40086: 10, 40087: 1})
+    clock = FakeTime()
+    coordinator = await make_coordinator(hass, device, client, monkeypatch, clock)
+    await coordinator.async_refresh()
+
+    def state(key):
+        sensor = ModbusConnectTemplateSensor(
+            coordinator, next(t for t in device.templates if t.key == key))
+        sensor.hass = hass
+        return sensor.native_value
+
+    assert state("ac_power") == pytest.approx(12.34)  # 1234 * 10^-2
+    assert state("energy") == pytest.approx(52)  # 10 * 10^1 * 0.5 + 2
+
+    client.values[("holding", 40084)] = 0x8000  # the exponent is "not implemented"
+    clock.now += 3600
+    await coordinator.async_refresh()
+    assert state("ac_power") is None
+
+
+def test_scale_factor_edge_cases():
+    conversion, _ = convert(
+        [
+            {"name": "Orphan", "area": "holding", "address": 0, "type": "int16",
+             "scale_factor": "Nowhere"},
+            {"name": "Blind", "area": "holding", "address": 1, "type": "int16", "access": "W",
+             "scale_factor": "SF"},
+            {"name": "Value", "area": "holding", "address": 2, "type": "int16",
+             "scale_factor": "Float SF"},
+            # a float cannot be an exponent: it stays an ordinary register
+            {"name": "Float SF", "area": "holding", "address": 3, "type": "float32"},
+            {"name": "Other", "area": "holding", "address": 5, "type": "uint16"},
+        ]
+    )
+    assert "template" not in conversion.data
+    assert sorted(conversion.data["holding"]) == ["float_sf", "other"]
+    assert conversion.skipped == 3
+    assert mbmap.Problem(
+        "Orphan",
+        "names a scale factor register that the map does not have (or one that cannot be "
+        "an exponent)",
+        True, "holding", 0,
+    ) in conversion.problems
+    assert conversion.platforms == {"sensor": 2}
+
+
+def test_write_only_exponent_register_is_not_an_exponent():
+    conversion, _ = convert(
+        [
+            {"name": "Value", "area": "holding", "address": 0, "type": "int16",
+             "scale_factor": "SF"},
+            {"name": "SF", "area": "holding", "address": 1, "type": "int16", "access": "W"},
+        ]
+    )
+    assert conversion.data["holding"]["sf"]["ha"]["platform"] == "number"
+    assert conversion.skipped == 1
+
+
+def test_roles_fill_the_device_info():
+    conversion, device = convert(
+        [
+            {"name": "Major", "area": "holding", "address": 0, "type": "uint16", "bit": 8,
+             "bits": 8, "role": "firmware"},
+            {"name": "Minor", "area": "holding", "address": 0, "type": "uint16", "bit": 0,
+             "bits": 8, "role": "firmware"},
+            {"name": "Serial", "area": "holding", "address": 1, "type": "uint32", "role": "serial"},
+            {"name": "Second serial", "area": "holding", "address": 3, "type": "uint32",
+             "role": "serial"},
+            {"name": "Model", "area": "holding", "address": 5, "type": "uint16", "role": "model"},
+            {"name": "Ident", "area": "holding", "address": 6, "type": "uint16", "access": "W",
+             "role": "serial"},
+        ]
+    )
+    assert conversion.data["device"]["sw_version"] == "{{ major }}.{{ minor }}"
+    assert conversion.data["device"]["serial_number"] == "{{ serial }}"
+    assert entity_of(conversion, "model")["ha"]["entity_category"] == "diagnostic"
+    assert device.sw_version == "{{ major }}.{{ minor }}"
+
+
+def test_read_alone_and_read_group_become_block_boundaries():
+    conversion, device = convert(
+        [
+            {"name": "A", "area": "holding", "address": 768, "type": "uint32", "read_alone": True},
+            {"name": "B", "area": "holding", "address": 800, "type": "uint16",
+             "read_group": "status"},
+            {"name": "End", "area": "input", "address": 65535, "type": "uint16",
+             "read_alone": True},
+            {"name": "V", "area": "holding", "address": 900, "type": "int16", "read_alone": True,
+             "scale_factor": "SF"},
+            {"name": "SF", "area": "holding", "address": 901, "type": "int16",
+             "read_alone": True},
+        ]
+    )
+    assert conversion.data["device"]["split_before"] == {
+        "holding": [768, 770, 800, 801, 900, 901, 902], "input": [65535]}
+    assert device.boundaries
+
+
+def test_names_and_keys_are_made_unique():
+    conversion, _ = convert(
+        [
+            {"name": "Energy", "area": "input", "address": 20, "type": "uint32",
+             "firmware_max": "2.0"},
+            {"name": "Energy", "area": "input", "address": 40, "type": "uint64",
+             "firmware_min": "2.1"},
+            {"name": "Energy", "area": "input", "address": 60, "type": "uint16",
+             "firmware_min": "3", "firmware_max": "4"},
+            {"name": "Temp", "area": "input", "address": 70, "type": "uint16"},
+            {"name": "temp", "area": "input", "address": 71, "type": "uint16"},
+            {"name": "3-phase", "area": "input", "address": 72, "type": "uint16"},
+            {"name": "Values", "area": "input", "address": 73, "type": "uint16"},
+            {"name": "°°", "area": "input", "address": 74, "type": "uint16"},
+        ]
+    )
+    names = {key: entity["ha"]["name"] for key, entity in conversion.data["input"].items()}
+    assert names == {
+        "energy": "Energy (firmware up to 2.0)",
+        "energy_2": "Energy (firmware 2.1 or newer)",
+        "energy_3": "Energy (firmware 3 to 4)",
+        "temp": "Temp",
+        "temp_2": "temp (2)",
+        "r_3_phase": "3-phase",
+        "values_value": "Values",  # 'values' is a template name
+        "register": "°°",
+    }
+
+
+def test_unusable_registers_are_left_out_with_a_note():
+    conversion, _ = convert(
+        [
+            "not an object",
+            {"area": "holding", "address": 0, "type": "uint16"},
+            {"name": "Area", "area": "nowhere", "address": 0, "type": "uint16"},
+            {"name": "Type", "area": "holding", "address": 0, "type": "decimal128"},
+            {"name": "Access", "area": "holding", "address": 0, "type": "uint16", "access": "X"},
+            {"name": "No address", "area": "holding", "type": "uint16"},
+            {"name": "Text address", "area": "holding", "address": "ten", "type": "uint16"},
+            {"name": "Bool address", "area": "holding", "address": True, "type": "uint16"},
+            {"name": "Negative", "area": "holding", "address": 0, "type": "uint16"},
+            {"name": "Past the end", "area": "holding", "address": 65536, "type": "uint32"},
+            {"name": "Good", "area": "holding", "address": 5, "type": "uint16"},
+        ],
+        address_base=1,
+    )
+    assert list(conversion.data["holding"]) == ["good"]
+    assert (conversion.registers, conversion.skipped) == (11, 10)
+    assert "2 x has an address outside 0-65535 (Negative, Past the end)" in conversion.notes
+    assert "1 x is not an object (register 1)" in conversion.notes
+    assert "3 x has no usable address (No address, Text address, Bool address)" in conversion.notes
+    assert mbmap.Problem("Past the end", "has an address outside 0-65535", True, "holding",
+                         65536) in conversion.problems
+    assert conversion.problems[0] == mbmap.Problem("register 1", "is not an object", True)
+    assert all(problem.skipped for problem in conversion.problems)
+
+
+def test_note_examples_are_capped():
+    conversion, _ = convert(
+        [{"name": f"S{i}", "area": "holding", "address": i, "type": "uint16", "access": "RW"}
+         for i in range(5)]
+    )
+    assert conversion.notes[0].endswith("(S0, S1, S2, …)")
+    assert [(p.register, p.skipped, p.address) for p in conversion.problems][:2] == [
+        ("S0", False, 0), ("S1", False, 1)]
+
+
+@pytest.mark.parametrize(
+    ("doc", "message"),
+    [
+        ([], "not a JSON object"),
+        ({"mbmap": 1, "registers": []}, "only mbmap version 2"),
+        ({"mbmap": True, "registers": []}, "only mbmap version 2"),
+        ({"mbmap": 2}, "no 'registers' list"),
+        ({"mbmap": 2, "registers": [{"name": "x"}]}, "no register of the map"),
+    ],
+)
+def test_not_a_usable_map(doc, message):
+    with pytest.raises(mbmap.MbmapError, match=message):
+        mbmap.convert(doc)
+
+
+def big_map(groups):
+    """``groups``: label -> number of registers (None = no group)."""
+    registers = []
+    for label, count in groups.items():
+        for _ in range(count):
+            register = {"name": f"R{len(registers)}", "area": "holding",
+                        "address": len(registers), "type": "uint16"}
+            if label is not None:
+                register["group"] = label
+            registers.append(register)
+    return registers
+
+
+def test_small_device_gets_no_groups():
+    conversion, _ = convert(big_map({"Measurements": 20, "Settings": 10}))
+    assert conversion.groups == [] and conversion.default_groups == []
+    assert all("groups" not in e for e in conversion.data["holding"].values())
+    assert "default_groups" not in conversion.data["device"]
+
+
+def test_large_device_without_groups_shows_everything():
+    conversion, _ = convert(big_map({None: 40}))
+    assert conversion.groups == []
+    assert all("groups" not in e for e in conversion.data["holding"].values())
+
+
+def test_large_device_starts_with_its_first_groups():
+    conversion, device = convert(
+        big_map({"Measurements": 50, "AC side": 20, "Huge": 200, "Basic": 5, None: 3,
+                 "ac_side": 2})
+    )
+    assert [(g.key, g.label, g.entities) for g in conversion.groups] == [
+        ("measurements", "Measurements", 50), ("ac_side", "AC side", 20), ("huge", "Huge", 200),
+        ("basic_values", "Basic", 5), ("other", "Other", 3), ("ac_side_2", "ac_side", 2),
+    ]
+    # in file order while they fit the budget; the huge one stays off
+    assert conversion.default_groups == ["measurements", "ac_side", "basic_values", "other",
+                                         "ac_side_2"]
+    assert conversion.data["device"]["default_groups"] == conversion.default_groups
+    assert conversion.data["device"]["group_labels"] == {
+        "ac_side": "AC side", "basic_values": "Basic", "ac_side_2": "ac_side"}
+    assert conversion.data["holding"]["r0"]["groups"] == ["measurements"]
+    assert device.default_groups == tuple(conversion.default_groups)
+    assert not any(e.groups == ("basic",) for e in device.entities)
+
+
+def test_first_group_is_enabled_even_when_it_is_over_the_budget():
+    conversion, _ = convert(big_map({"Everything": 300, "More": 10}))
+    assert conversion.default_groups == ["everything"]
+
+
+def test_all_groups_fit():
+    conversion, _ = convert(big_map({"A": 20, "B": 20}))
+    assert conversion.default_groups == ["a", "b"]
+    assert "default_groups" not in conversion.data["device"]  # all on is the format's default
+
+
+def test_user_choice_of_default_groups():
+    conversion, _ = convert(big_map({"A": 60, "B": 60, "C": 60}))
+    before = copy.deepcopy(conversion.data)
+    assert conversion.default_groups == ["a"]
+    chosen = mbmap.with_default_groups(conversion, ["c", "a", "unknown"])
+    assert chosen["device"]["default_groups"] == ["a", "c"]
+    everything = mbmap.with_default_groups(conversion, ["a", "b", "c"])
+    assert "default_groups" not in everything["device"]
+    # nothing chosen keeps the converter's own choice
+    assert mbmap.with_default_groups(conversion, [])["device"]["default_groups"] == ["a"]
+    assert conversion.data == before  # the conversion itself is not changed
+
+    ungrouped, _ = convert(big_map({None: 5}))
+    assert mbmap.with_default_groups(ungrouped, ["a"]) == ungrouped.data
+
+
+INDEX = {
+    "mbmap_index": 1,
+    "maps": [
+        {"path": "maps/zeta/z-9.mbmap.json", "sha256": "b" * 64, "vendor": "Zeta", "model": "Z9",
+         "status": "verified", "registers": 12, "description": "A meter."},
+        {"path": "maps/abb/acs580.mbmap.json", "sha256": "a" * 64, "vendor": "ABB",
+         "model": "ACS580"},
+        {"path": "maps/../../etc/passwd", "sha256": "a" * 64, "vendor": "Evil", "model": "X"},
+        {"path": "maps/abb/UPPER.mbmap.json", "sha256": "a" * 64, "vendor": "ABB", "model": "U"},
+        {"path": "https://example.com/x.mbmap.json", "sha256": "a" * 64, "vendor": "E",
+         "model": "X"},
+        {"path": "maps/abb/x..y.mbmap.json", "sha256": "a" * 64, "vendor": "ABB", "model": "Dots"},
+        {"path": "maps/abb/short.mbmap.json", "sha256": "abc", "vendor": "ABB", "model": "S"},
+        {"path": "maps/abb/noname.mbmap.json", "sha256": "a" * 64, "vendor": "ABB"},
+        {"path": 5, "sha256": "a" * 64, "vendor": "ABB", "model": "N"},
+        "junk",
+    ],
+}
+
+
+def test_index_keeps_only_well_formed_entries():
+    entries = mbmap.parse_index(INDEX)
+    assert [(e.vendor, e.model, e.status, e.registers) for e in entries] == [
+        ("ABB", "ACS580", "unknown", 0), ("Zeta", "Z9", "verified", 12)]
+    assert entries[0].filename == "mbmap-abb-acs580.yaml"
+    assert entries[1].filename == "mbmap-zeta-z-9.yaml"
+    assert entries[1].description == "A meter."
+
+
+@pytest.mark.parametrize("doc", [[], {}, {"maps": {}}, {"maps": ["junk"]}])
+def test_not_an_index(doc):
+    with pytest.raises(mbmap.MbmapError):
+        mbmap.parse_index(doc)
+
+
+def test_file_header_without_a_known_location():
+    conversion, _ = convert(
+        [{"name": "A", "area": "holding", "address": 0, "type": "uint16"}],
+        revision=2, x_status="verified",
+    )
+    lines = mbmap.file_header(conversion, "em-100.mbmap.json")
+    assert lines[0] == "Example Corp EM-100"
+    assert '  em-100.mbmap.json, revision 2, status "verified".' in lines
+    assert "configuration directory." in lines
+    assert f"Do NOT move it into {mbmap.BUNDLED_DIR}" in lines
+    assert "Notes of the converter:" not in lines
+    bare, _ = convert([{"name": "A", "area": "holding", "address": 0, "type": "uint16"}])
+    assert "  x.mbmap.json." in mbmap.file_header(bare, "x.mbmap.json")

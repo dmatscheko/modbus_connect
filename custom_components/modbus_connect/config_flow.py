@@ -19,6 +19,7 @@ from homeassistant.helpers.selector import (
     NumberSelector,
     NumberSelectorConfig,
     NumberSelectorMode,
+    SelectOptionDict,
     SelectSelector,
     SelectSelectorConfig,
     SelectSelectorMode,
@@ -62,13 +63,41 @@ from .const import (
 )
 from .coordinator import resolve_scan_intervals
 from .loader import async_list_devices, async_load_device
+from .mbmap import BUNDLED_DIR, LIBRARY_URL, CatalogEntry, Conversion
+from .mbmap_library import (
+    LibraryError,
+    async_fetch_conversion,
+    async_fetch_index,
+    async_save,
+    user_file_path,
+)
 from .models import DeviceDef, Span
 from .schema import DeviceSchemaError
 
+# The device picker's extra choice that opens the online mbmap library instead of
+# naming a file (no device file is called this: their names end in .yaml).
+MBMAP_CHOICE = "<mbmap library>"
+# Its label, in the languages the integration ships (the picker's choices are
+# data, not translation keys).
+_MBMAP_CHOICE_LABEL = {
+    "en": "More devices: import from the mbmap library (online) …",
+    "de": "Weitere Geräte: aus der mbmap-Bibliothek importieren (online) …",
+}
+# How many converter notes the import summary shows before it points to the file.
+_MAX_SUMMARY_NOTES = 8
+
+CONF_MBMAP_VENDOR = "vendor"
+CONF_MBMAP_MAP = "map"
+CONF_MBMAP_GROUPS = "groups"
+
 
 def _device_schema(
-    devices: dict[str, tuple[str, str]], defaults: dict[str, Any] | None = None
+    devices: dict[str, tuple[str, str]],
+    defaults: dict[str, Any] | None = None,
+    library_label: str | None = None,
 ) -> vol.Schema:
+    """The device picker. With ``library_label`` it ends in the choice that opens
+    the online mbmap library (setup only, not reconfigure)."""
     defaults = defaults or {}
     choices = {
         name: f"{manufacturer} {model}".strip()
@@ -76,6 +105,8 @@ def _device_schema(
             devices.items(), key=lambda kv: (kv[1][0], kv[1][1])
         )
     }
+    if library_label is not None:
+        choices[MBMAP_CHOICE] = library_label
     default_file = defaults.get(CONF_FILENAME)
     return vol.Schema(
         {
@@ -86,6 +117,20 @@ def _device_schema(
             vol.Optional(CONF_NAME, default=defaults.get(CONF_NAME, "")): str,
         }
     )
+
+
+def _map_connection(connection: dict[str, Any]) -> dict[str, Any]:
+    """A map's connection defaults as prefill for the connection forms; only
+    values those forms offer."""
+    out: dict[str, Any] = {}
+    if "port" in connection:
+        out[CONF_PORT] = connection["port"]
+    if str(connection.get("baudrate")) in BAUDRATE_OPTIONS:
+        out[CONF_BAUDRATE] = connection["baudrate"]
+    for source, target in (("parity", CONF_PARITY), ("bytesize", CONF_BYTESIZE), ("stopbits", CONF_STOPBITS)):
+        if source in connection:
+            out[target] = connection[source]
+    return out
 
 
 def _modbus_id_selector() -> vol.All[int]:
@@ -240,6 +285,13 @@ class ModbusConnectConfigFlow(ConfigFlow, domain=DOMAIN):
         self._device: DeviceDef | None = None
         self._devices: dict[str, tuple[str, str]] | None = None
         self._load_errors: dict[str, str] = {}
+        # The mbmap library import (setup only): its index, the chosen vendor and
+        # map, and that map's conversion until it is saved.
+        self._catalog: list[CatalogEntry] | None = None
+        self._mbmap_vendor: str = ""
+        self._mbmap_entry: CatalogEntry | None = None
+        self._conversion: Conversion | None = None
+        self._map_connection: dict[str, Any] = {}
 
     async def _list_devices(self) -> dict[str, tuple[str, str]]:
         """Manufacturer/model per device file for the picker, read fast (the
@@ -289,6 +341,8 @@ class ModbusConnectConfigFlow(ConfigFlow, domain=DOMAIN):
         if entry is None:
             modbus_id = self._device.modbus_id  # 0 is a valid file default
             return {
+                # A map imported in this flow names the device's factory settings.
+                **self._map_connection,
                 CONF_SLAVE_ID: DEFAULT_SLAVE_ID if modbus_id is None else modbus_id,
                 CONF_PREFIX: prefix,
             }
@@ -389,16 +443,164 @@ class ModbusConnectConfigFlow(ConfigFlow, domain=DOMAIN):
             return self.async_abort(reason="no_device_files")
 
         errors: dict[str, str] = {}
-        if user_input is not None:
+        if user_input is not None and user_input[CONF_FILENAME] == MBMAP_CHOICE:
+            self._name = (user_input.get(CONF_NAME) or "").strip()
+            try:
+                self._catalog = await async_fetch_index(self.hass)
+            except LibraryError as err:
+                errors["base"] = err.key
+            else:
+                return await self.async_step_mbmap_vendor()
+        elif user_input is not None:
             error = await self._store_device_choice(user_input)
             if error is None:
                 return await self.async_step_connection_type()
             errors["base"] = error
 
+        language = self.hass.config.language.split("-")[0].lower()
         return self.async_show_form(
             step_id="user",
-            data_schema=_device_schema(devices, user_input),
+            data_schema=_device_schema(
+                devices,
+                user_input,
+                _MBMAP_CHOICE_LABEL.get(language, _MBMAP_CHOICE_LABEL["en"]),
+            ),
             description_placeholders={"failed": self._failed_note},
+            errors=errors,
+        )
+
+    # --- import from the online mbmap library ---------------------------------
+
+    async def async_step_mbmap_vendor(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Pick the manufacturer: the library holds too many maps for one list."""
+        assert self._catalog is not None
+        counts: dict[str, int] = {}
+        for entry in self._catalog:
+            counts[entry.vendor] = counts.get(entry.vendor, 0) + 1
+        if user_input is not None and user_input[CONF_MBMAP_VENDOR] in counts:
+            self._mbmap_vendor = user_input[CONF_MBMAP_VENDOR]
+            return await self.async_step_mbmap_model()
+        options = [
+            SelectOptionDict(value=vendor, label=f"{vendor} ({count})")
+            for vendor, count in counts.items()
+        ]
+        return self.async_show_form(
+            step_id="mbmap_vendor",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(CONF_MBMAP_VENDOR): SelectSelector(
+                        SelectSelectorConfig(
+                            options=options, mode=SelectSelectorMode.DROPDOWN, sort=False
+                        )
+                    )
+                }
+            ),
+            description_placeholders={
+                "maps": str(len(self._catalog)),
+                "vendors": str(len(counts)),
+                "url": LIBRARY_URL,
+            },
+        )
+
+    async def async_step_mbmap_model(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Pick the model, then download and convert its map."""
+        assert self._catalog is not None
+        entries = {e.path: e for e in self._catalog if e.vendor == self._mbmap_vendor}
+        errors: dict[str, str] = {}
+        if user_input is not None and user_input[CONF_MBMAP_MAP] in entries:
+            entry = entries[user_input[CONF_MBMAP_MAP]]
+            try:
+                self._conversion = await async_fetch_conversion(self.hass, entry)
+            except LibraryError as err:
+                errors["base"] = err.key
+            else:
+                self._mbmap_entry = entry
+                return await self.async_step_mbmap_import()
+        options = [
+            SelectOptionDict(
+                value=entry.path,
+                label=f"{entry.model} · {entry.registers} registers · {entry.status}",
+            )
+            for entry in entries.values()
+        ]
+        return self.async_show_form(
+            step_id="mbmap_model",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(CONF_MBMAP_MAP): SelectSelector(
+                        SelectSelectorConfig(
+                            options=options, mode=SelectSelectorMode.DROPDOWN, sort=False
+                        )
+                    )
+                }
+            ),
+            description_placeholders={"vendor": self._mbmap_vendor},
+            errors=errors,
+        )
+
+    async def async_step_mbmap_import(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Show what the map became and where it is saved; then save it as a
+        device file of the user and go on with it like with any other file."""
+        assert self._conversion is not None and self._mbmap_entry is not None
+        conversion, entry = self._conversion, self._mbmap_entry
+        path = user_file_path(self.hass, conversion.filename)
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            try:
+                await async_save(
+                    self.hass, conversion, entry, user_input.get(CONF_MBMAP_GROUPS, [])
+                )
+            except LibraryError as err:
+                errors["base"] = err.key
+            else:
+                self._map_connection = _map_connection(conversion.connection)
+                error = await self._store_device_choice(
+                    {CONF_FILENAME: conversion.filename, CONF_NAME: self._name}
+                )
+                if error is None:
+                    return await self.async_step_connection_type()
+                errors["base"] = error  # pragma: no cover - the file was validated
+
+        fields: dict[Any, Any] = {}
+        if conversion.groups:
+            fields[
+                vol.Optional(CONF_MBMAP_GROUPS, default=list(conversion.default_groups))
+            ] = SelectSelector(
+                SelectSelectorConfig(
+                    options=[
+                        SelectOptionDict(value=g.key, label=f"{g.label} ({g.entities})")
+                        for g in conversion.groups
+                    ],
+                    multiple=True,
+                    mode=SelectSelectorMode.LIST,
+                    sort=False,
+                )
+            )
+        notes = conversion.notes[:_MAX_SUMMARY_NOTES]
+        if len(conversion.notes) > len(notes):
+            notes.append("…")
+        exists = await self.hass.async_add_executor_job(path.exists)
+        return self.async_show_form(
+            step_id="mbmap_import",
+            data_schema=vol.Schema(fields),
+            description_placeholders={
+                "device": f"{conversion.manufacturer} {conversion.model}",
+                "status": entry.status,
+                "registers": str(conversion.registers),
+                "entities": str(conversion.entities),
+                "skipped": str(conversion.skipped),
+                "platforms": ", ".join(f"{n} {p}" for p, n in conversion.platforms.items()),
+                "notes": "".join(f"\n- {note}" for note in notes) or "\n- —",
+                "path": str(path),
+                "backup": f"{path.name}.bak" if exists else "—",
+                "bundled_dir": BUNDLED_DIR,
+            },
             errors=errors,
         )
 

@@ -969,7 +969,7 @@ ERROR_CASES = [
     (
         "map_bad_key",
         doc(x={"address": 0, "map": {"a": "x"}, "ha": {"platform": "sensor"}}),
-        "keys must be non-negative integers",
+        "keys must be integers",
     ),
     (
         "flags_key_out_of_range",

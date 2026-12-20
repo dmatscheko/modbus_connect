@@ -355,7 +355,7 @@
         "map": {
           "type": "object",
           "patternProperties": {
-            "^[0-9]+$": {
+            "^-?[0-9]+$": {
               "type": [
                 "string",
                 "number",
@@ -365,6 +365,13 @@
           },
           "additionalProperties": false,
           "minProperties": 1
+        },
+        "invalid_values": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          },
+          "minItems": 1
         },
         "flags": {
           "type": "object",

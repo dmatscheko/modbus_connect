@@ -105,6 +105,8 @@ support/converter/
 ├── modbus_local_gateway/…-convert.py     # upstream device_configs -> the imported configs
 ├── solax/…-convert.py                    # wills106 solax-modbus plugin -> new SolaX configs
 │                                         #   (X3-Hybrid-G4 / X3-HAC are owned, so skipped)
+├── mbmap/mbmap-convert.py                # command line of the integration's mbmap converter
+│                                         #   (untested user files, never bundled; has --check)
 └── _common/
     ├── augment.py                # the shared library: DSL, emitter, single writer
     ├── device_folders.json       # upstream basename -> devicedocs <slug>
@@ -115,6 +117,18 @@ support/converter/
 
 The per-device policy and docs live in [`support/devicedocs/<slug>/`](../devicedocs/README.md),
 so nothing is duplicated between the two trees.
+
+## mbmap register maps
+
+`mbmap/mbmap-convert.py` is different from the other converters here: it
+produces no bundled file. It is the command line of the converter the
+integration itself ships (`custom_components/modbus_connect/mbmap.py`), which
+the setup dialog uses to import a device from the online
+[mbmap library](https://github.com/nobrega8/mbmap-library). It does not go
+through `augment.py`. Usage, the mapping and the `--check` report are described
+in [Importing from the mbmap library](../../docs/mbmap_import.md);
+`tests/test_mbmap.py`, `tests/test_mbmap_flow.py` and `tests/test_mbmap_cli.py`
+cover it.
 
 ## Regenerate
 

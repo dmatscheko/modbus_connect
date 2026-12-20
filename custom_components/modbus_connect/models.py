@@ -196,6 +196,10 @@ class EntityDef:
     # of nothing, so the slot stays usable.
     rectify_time: bool = False
     read_modify_write: bool = False
+    # Raw values (before mask/map/multiplier) that are no reading at all — a
+    # device's "not implemented" / "sensor fault" markers (0xFFFF, -32768, …).
+    # The entity's state is then unknown instead of a bogus number.
+    invalid_values: frozenset[int] = frozenset()
     max_change: float | None = None
     never_resets: bool = False
     # Per-entity poll cadence; overrides the device default, then clamped up by the

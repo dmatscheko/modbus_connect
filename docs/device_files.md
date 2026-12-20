@@ -268,7 +268,7 @@ Every entity is a key under one of the four table sections. Besides the
 | [Address and type](#address-and-type) | `address`, `type`, `count`, `swap` |
 | [Converting the value](#converting-the-value) | `multiplier`, `offset`, `map`, `flags`, `mask`, `sum_scale`, `on_value`, `off_value` |
 | [Writing](#writing) | `write_value`, `read_register`, `read_modify_write`, `static_value`, `optimistic_default`, `write_multiple`, `confirm_delay`, `write_always` |
-| [Filtering and polling](#filtering-and-polling) | `max_change`, `never_resets`, `rectify_time`, `scan_interval` |
+| [Filtering and polling](#filtering-and-polling) | `invalid_values`, `max_change`, `never_resets`, `rectify_time`, `scan_interval` |
 | [Visibility](#visibility) | `duplicate_as_sensor`, `internal`, `groups` |
 
 ### Address and type
@@ -299,7 +299,8 @@ register), `1` or `2` for `time`. For every other type it follows from `type`
 (inverted on write).
 
 **`map`** — `{register value: label}` — enums. A `select` requires one and
-uses it as its options (labels must be unique). Not combinable with
+uses it as its options (labels must be unique). Keys may be negative on a
+signed type. Not combinable with
 `multiplier`/`offset` or `flags`.
 
 **`flags`** — `{bit number (0-indexed): name}` — the sensor shows the set
@@ -384,6 +385,12 @@ default such a write is skipped to spare EEPROM/flash-backed settings (see
 `static_value` or `read_register` entities, which always write.
 
 ### Filtering and polling
+
+**`invalid_values`** — List of raw register values that are not a reading at
+all, such as a device's "not implemented" or "sensor fault" markers
+(`[0xFFFF]`, `[-32768]`). The entity's state is then unknown instead of a
+bogus number. Compared with the raw integer, before `mask`, `map`,
+`multiplier` and `offset`; integer types only.
 
 **`max_change`** — Reject changes larger than this between two polls (spike
 filter).

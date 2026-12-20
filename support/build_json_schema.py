@@ -69,6 +69,11 @@ INT_KEYED_MAP = {
     "additionalProperties": False,
     "minProperties": 1,
 }
+# A map on a signed type may name negative register values.
+SIGNED_INT_KEYED_MAP = {
+    **INT_KEYED_MAP,
+    "patternProperties": {"^-?[0-9]+$": {"type": ["string", "number", "boolean"]}},
+}
 
 # EntityDescription fields with a known JSON shape; anything not listed (or an
 # enum from _ENUM_FIELDS) stays unconstrained so new HA fields never get
@@ -281,7 +286,8 @@ def _entity(bit_table: bool) -> dict[str, Any]:
                 "mask": {"type": "integer", "minimum": 1},
                 "multiplier": NUMBER,
                 "offset": NUMBER,
-                "map": INT_KEYED_MAP,
+                "map": SIGNED_INT_KEYED_MAP,
+                "invalid_values": {"type": "array", "items": INTEGER, "minItems": 1},
                 "flags": INT_KEYED_MAP,
                 "rectify_time": BOOLEAN,
             }

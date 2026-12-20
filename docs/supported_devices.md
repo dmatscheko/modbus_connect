@@ -8,8 +8,9 @@ first kind is supported.
 - [Untested device files](#untested-device-files) — automatic conversions of
   community files. They may be incomplete or wrong.
 
-A device that is in neither list needs a device file of its own: see
-[writing a device file](writing_a_device_file.md).
+A device that is in neither list needs a device file of its own: import one
+from the [mbmap library](mbmap_import.md) if the device has a map there, or
+see [writing a device file](writing_a_device_file.md).
 
 ## Tested devices
 

@@ -123,7 +123,8 @@ def _device_label(path: Path, filename: str, language: str = "en") -> tuple[str,
     except (OSError, UnicodeDecodeError) as err:
         # One unreadable user file must not take the whole picker down.
         raise DeviceSchemaError(f"{filename}: cannot read: {err}") from err
-    device = data.get("device")
+    # A file that is not a mapping at all (plain text, a list) has no device block.
+    device = data.get("device") if isinstance(data, dict) else None
     if not isinstance(device, dict) or not device.get("manufacturer") or not device.get("model"):
         raise DeviceSchemaError(f"{filename}: device.manufacturer and device.model are required")
     untested = device.get("untested") is True

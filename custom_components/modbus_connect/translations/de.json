@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Gerätetyp",
-        "description": "Wähle die Gerätedefinition, die zu deiner Hardware passt, und benenne das Gerät. Eigene YAML-Dateien im Ordner `modbus_connect` des Home-Assistant-Konfigurationsverzeichnisses werden ebenfalls angezeigt.{failed}",
+        "description": "Wähle die Gerätedefinition, die zu deiner Hardware passt, und benenne das Gerät. Eigene YAML-Dateien im Ordner `modbus_connect` des Home-Assistant-Konfigurationsverzeichnisses werden ebenfalls angezeigt. Der letzte Eintrag der Liste öffnet die Online-Bibliothek mbmap mit Registertabellen vieler weiterer Geräte zum Importieren.{failed}",
         "data": {
           "filename": "Gerätedefinition",
           "name": "Gerätename"
@@ -11,6 +11,36 @@
         "data_description": {
           "filename": "Die YAML-Datei, die Register und Entitäten des Geräts beschreibt.",
           "name": "Anzeigename für dieses Gerät. Leer lassen, um Hersteller, Modell und Entitäts-ID-Präfix aus der Gerätedatei zu verwenden."
+        }
+      },
+      "mbmap_vendor": {
+        "title": "mbmap-Bibliothek: Hersteller",
+        "description": "Die [mbmap-Bibliothek]({url}) ist eine offene Sammlung von Modbus-Registertabellen: {maps} Tabellen von {vendors} Herstellern. Wähle den Hersteller deines Geräts.\n\nDie Liste wurde gerade aus der Bibliothek geladen. Über dein Home Assistant wird nichts dorthin gesendet.",
+        "data": {
+          "vendor": "Hersteller"
+        },
+        "data_description": {
+          "vendor": "Die Zahl gibt an, wie viele Tabellen die Bibliothek für diesen Hersteller hat. Zum Suchen tippen."
+        }
+      },
+      "mbmap_model": {
+        "title": "mbmap-Bibliothek: Modell",
+        "description": "Wähle das Modell von {vendor}. Seine Tabelle wird dann heruntergeladen und in eine Gerätedatei umgewandelt.\n\nJeder Eintrag zeigt die Zahl der Register und den Status der Tabelle in der Bibliothek: **verified** = an einem echten Gerät getestet; **official** = aus der Herstellerdokumentation erstellt, nicht getestet; **unofficial** = aus einem anderen Katalog übernommen, nicht geprüft.",
+        "data": {
+          "map": "Modell"
+        },
+        "data_description": {
+          "map": "Eine Tabelle, die eine ganze Baureihe abdeckt, steht unter dem Namen der Baureihe."
+        }
+      },
+      "mbmap_import": {
+        "title": "mbmap-Bibliothek: Import",
+        "description": "**{device}** wurde umgewandelt: {entities} Entitäten aus {registers} Registern ({platforms}); {skipped} Register wurden ausgelassen. Status in der Bibliothek: **{status}**.\n\n**Ungetestet.** Prüfe die Werte am Gerät, bevor du dich auf sie verlässt, und sieh im Handbuch des Geräts nach, bevor du etwas schreibst. Ein schreibbares Register, für das die Tabelle keine Grenzen nennt, nimmt alles an, was sein Datentyp fassen kann.\n\nHinweise des Konverters (auf Englisch):{notes}\n\n**Wo die Datei gespeichert wird**\n\n`{path}`\n\nDiese Datei gehört dir: Du kannst sie bearbeiten, und ein Update der Integration fasst sie nie an. **Verschiebe sie nicht nach `{bundled_dir}`** – dieser Ordner wird bei jedem Update ersetzt, und die Datei würde gelöscht. Eine schon vorhandene Datei gleichen Namens bleibt erhalten als: {backup}",
+        "data": {
+          "groups": "Entitätsgruppen, die anfangs aktiviert sind"
+        },
+        "data_description": {
+          "groups": "Eine große Tabelle hat zu viele Register, um alle anzuzeigen. Jede Gruppe hat einen Schalter auf der Geräteseite, die Auswahl lässt sich also jederzeit ändern. Die Zahl nennt die Entitäten der Gruppe."
         }
       },
       "connection_type": {
@@ -121,7 +151,11 @@
     "error": {
       "cannot_connect": "Verbindung fehlgeschlagen. Prüfe Host und Port (bzw. den seriellen Gerätepfad) und ob Gateway oder Adapter erreichbar sind.",
       "device_no_answer": "Die Verbindung steht, aber unter dieser Modbus-Geräte-ID hat kein Gerät geantwortet. Prüfe die ID (und ob das Gerät eingeschaltet und verkabelt ist).",
-      "invalid_device_file": "Diese Gerätedatei konnte nicht geladen werden – sie enthält unterhalb von Hersteller/Modell einen Fehler. Der Grund steht im Hinweis unter der Geräteliste (oder im Log)."
+      "invalid_device_file": "Diese Gerätedatei konnte nicht geladen werden – sie enthält unterhalb von Hersteller/Modell einen Fehler. Der Grund steht im Hinweis unter der Geräteliste (oder im Log).",
+      "mbmap_unavailable": "Die mbmap-Bibliothek ist nicht erreichbar. Prüfe, ob Home Assistant Internetzugang hat, und wähle den Eintrag dann erneut.",
+      "mbmap_download_failed": "Diese Tabelle konnte nicht heruntergeladen werden, oder sie passt nicht zur Liste der Bibliothek (die Bibliothek wurde vielleicht gerade aktualisiert). Versuche es gleich noch einmal.",
+      "mbmap_invalid": "Diese Tabelle konnte nicht in eine Gerätedatei umgewandelt werden. Der Grund steht im Home-Assistant-Log.",
+      "mbmap_save_failed": "Die Gerätedatei konnte nicht geschrieben werden. Prüfe, ob der Ordner `modbus_connect` im Home-Assistant-Konfigurationsverzeichnis beschreibbar ist."
     },
     "abort": {
       "already_configured": "Ein Gerät mit dieser Verbindung und dieser Modbus-Geräte-ID ist bereits konfiguriert.",
