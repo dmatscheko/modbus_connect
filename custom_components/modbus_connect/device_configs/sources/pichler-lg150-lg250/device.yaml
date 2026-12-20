@@ -1,0 +1,1949 @@
+# Hand-maintained source of truth for the pichler-lg150-lg250 device.
+# Edit this file directly; support/converter/convert_all.py runs it through the
+# augment library to regenerate
+# custom_components/modbus_connect/device_configs/pichler-lg150-lg250.yaml.
+#
+# Primary source: Pichler / LS-Control — Modbus register list (controller ES1015, LG150AB/LG250A) (v2.0.0)
+#   https://www.pichlerluft.at/unterlagen.html?file=files/content/downloads/LOGIN/LG%20150AB-LG250A/LIST_Modbus_ES1015_FW_LG150AB_LG250A_v2.0.0.xlsx
+#   Kind: official-manufacturer (pichlerluft.at)
+#   Local copy: support/devicedocs/pichler-lg150-lg250/LIST_Modbus_ES1015_FW_LG150AB_LG250A_v2.0.0.xlsx
+#   Checked against the device file: verified — Setpoints sheet = holding (FC03 read / FC06
+#     write, address base 1), Datapoints = input (FC04, base 0); device-file holding addresses &
+#     enums map 1:1
+#   Notes: Pichler / LS-Control workbook (sheets: Modbus Settings / Setpoints / Datapoints);
+#     controller ES1015. The XLS ‘Address’ column is 1-based; the device file uses the same
+#     1-based holding addresses.
+
+# Device metadata: manufacturer and model, plus optional read/poll tuning.
+device:
+  manufacturer: Pichler
+  model: Lüftungsgerät LG 150 - LG 250
+  max_register_read: 100
+  prefix: Pichler LG
+  modbus_id: 20
+  max_read_gap: 64
+  hw_version: "{{ ahu_type_hw }}"
+  sw_version: "Controller {{ controller_fw_version }} · Panel {{ panel_fw_version }}"
+  # basic is always on; standard is the everyday set (on by default); advanced and
+  # the subsystem groups are opt-in. Every entity also carries a functional group.
+  default_groups: [basic, standard]
+  group_labels:
+    standard: Standard
+    advanced: Advanced
+    ventilation: Ventilation & airflow
+    fan_control: Fans
+    temperatures: Air temperatures
+    heat_exchanger: "Heat exchanger / bypass"
+    preheater: "Pre/post-heater"
+    defrost: "Defrost / frost"
+    faults: Faults & alerts
+    filter: Filter
+    co2_control: CO2 control
+    humidity_control: Humidity control
+    external_sensors: External sensors
+    controller: "Controller I/O (raw)"
+    modbus_config: Modbus & comms
+    firmware: "Firmware / model"
+    system: System & maintenance
+
+# Holding registers: 16-bit words, read/write (Modbus FC03 read, FC06/FC16 write).
+holding:
+  summer_winter_mode_select:
+    address: 1
+    groups: [basic, ventilation]
+    map:
+      1: Sommer
+      2: Winter
+    ha:
+      platform: select
+      name: Betriebsmodus Sommer/Winter
+      icon: "mdi:dip-switch"
+  ventilation_level_select:
+    address: 2
+    groups: [basic, ventilation]
+    map:
+      0: Standby
+      1: Stufe 1
+      2: Stufe 2
+      3: Stufe 3
+      4: Grundlüftung
+    ha:
+      platform: select
+      name: Lüftungsstufe
+      icon: "mdi:stairs"
+  ventilation_level_raw:
+    address: 2
+    groups: [basic]
+    internal: true
+  temperature_control_mode_select:
+    address: 7
+    groups: [standard, temperatures]
+    map:
+      1: Abluft
+      2: Zuluft
+      3: Raum
+    ha:
+      platform: select
+      name: Temperaturregelungsart
+      icon: "mdi:thermometer-lines"
+      entity_category: config
+  humidity_control_select:
+    address: 44
+    groups: [standard, humidity_control]
+    map:
+      0: Aus
+      1: An
+    ha:
+      platform: select
+      name: Luftfeuchtigkeit Regelung
+      icon: "mdi:dip-switch"
+      entity_category: config
+  co2_control_select:
+    address: 39
+    groups: [standard, co2_control]
+    map:
+      0: Aus
+      1: An
+    ha:
+      platform: select
+      name: CO2 Regelung
+      icon: "mdi:dip-switch"
+      entity_category: config
+  filter_reset_button:
+    address: 33
+    write_value: 1
+    groups: [standard, filter]
+    ha:
+      platform: button
+      name: Filter zurücksetzen
+      icon: "mdi:timer-refresh-outline"
+      entity_category: config
+  filter_snooze_button:
+    address: 33
+    write_value: 2
+    groups: [standard, filter]
+    ha:
+      platform: button
+      name: Filter später erinnern
+      icon: "mdi:alarm-snooze"
+      entity_category: config
+  airflow_level_1:
+    address: 9
+    multiplier: 10
+    groups: [advanced, ventilation]
+    ha:
+      platform: number
+      name: Luftstrom Lüftungsstufe 1
+      min: 30
+      max: 400
+      step: 10
+      unit_of_measurement: m³/h
+      icon: "mdi:fan-speed-1"
+      entity_category: config
+  airflow_level_2:
+    address: 10
+    multiplier: 10
+    groups: [advanced, ventilation]
+    ha:
+      platform: number
+      name: Luftstrom Lüftungsstufe 2
+      min: 30
+      max: 400
+      step: 10
+      unit_of_measurement: m³/h
+      icon: "mdi:fan-speed-2"
+      entity_category: config
+  airflow_level_3:
+    address: 11
+    multiplier: 10
+    groups: [advanced, ventilation]
+    ha:
+      platform: number
+      name: Luftstrom Lüftungsstufe 3
+      min: 30
+      max: 400
+      step: 10
+      unit_of_measurement: m³/h
+      icon: "mdi:fan-speed-3"
+      entity_category: config
+  airflow_basic:
+    address: 12
+    multiplier: 10
+    groups: [advanced, ventilation]
+    ha:
+      platform: number
+      name: Luftstrom Grundlüftung
+      min: 30
+      max: 400
+      step: 10
+      unit_of_measurement: m³/h
+      icon: "mdi:fan"
+      entity_category: config
+  level_3_timer:
+    address: 70
+    groups: [advanced, ventilation]
+    ha:
+      platform: number
+      name: Lüftungsstufe 3 Timer
+      min: 0
+      max: 65000
+      unit_of_measurement: minutes
+      icon: "mdi:fan-clock"
+      entity_category: config
+  supply_temp_setpoint:
+    address: 22
+    multiplier: 0.1
+    offset: -100
+    groups: [standard, temperatures]
+    ha:
+      platform: number
+      name: Soll Zulufttemperatur
+      min: -20
+      max: 50
+      step: 0.1
+      unit_of_measurement: "°C"
+      device_class: temperature
+      icon: "mdi:thermometer"
+      entity_category: config
+  room_temp_setpoint:
+    address: 23
+    multiplier: 0.1
+    offset: -100
+    groups: [standard, temperatures]
+    ha:
+      platform: number
+      name: Soll Raumlufttemperatur
+      min: -20
+      max: 50
+      step: 0.1
+      unit_of_measurement: "°C"
+      device_class: temperature
+      icon: "mdi:thermometer"
+      entity_category: config
+  extract_temp_setpoint:
+    address: 24
+    multiplier: 0.1
+    offset: -100
+    groups: [standard, temperatures]
+    ha:
+      platform: number
+      name: Soll Ablufttemperatur
+      min: -20
+      max: 50
+      step: 0.1
+      unit_of_measurement: "°C"
+      device_class: temperature
+      icon: "mdi:thermometer"
+      entity_category: config
+  humidity_max:
+    address: 45
+    groups: [advanced, humidity_control]
+    ha:
+      platform: number
+      name: Luftfeuchtigkeit Maximum
+      min: 0
+      max: 100
+      unit_of_measurement: "%"
+      device_class: humidity
+      icon: "mdi:thermometer"
+      entity_category: config
+  co2_max:
+    address: 40
+    groups: [advanced, co2_control]
+    ha:
+      platform: number
+      name: CO2 Maximum
+      min: 800
+      max: 2000
+      unit_of_measurement: ppm
+      device_class: carbon_dioxide
+      icon: "mdi:thermometer"
+      entity_category: config
+  ghx_setpoint_summer:
+    address: 3
+    multiplier: 0.1
+    offset: -100.0
+    groups: [advanced, heat_exchanger]
+    ha:
+      platform: number
+      name: Geothermal heat exchanger switching point summer
+      min: -100.0
+      max: 100.0
+      step: 0.1
+      entity_category: config
+  ghx_setpoint_winter:
+    address: 4
+    multiplier: 0.1
+    offset: -100.0
+    groups: [advanced, heat_exchanger]
+    ha:
+      platform: number
+      name: Geothermal heat exchanger switching point winter
+      min: -100.0
+      max: 100.0
+      step: 0.1
+      entity_category: config
+  bypass_switch_point:
+    address: 5
+    multiplier: 0.1
+    offset: -100.0
+    groups: [advanced, heat_exchanger]
+    ha:
+      platform: number
+      name: Bypass switching point
+      min: -100.0
+      max: 100.0
+      step: 0.1
+      entity_category: config
+  configuration:
+    address: 6
+    groups: [controller]
+    map:
+      1: Geothermal heat exchanger
+      2: Preheater
+      3: Extract defrosting
+      4: "Preheater 0-100%"
+    ha:
+      platform: select
+      name: Configuration
+  post_heater:
+    address: 8
+    groups: [advanced, preheater]
+    map:
+      0: None
+      1: Water
+      2: Electrical
+    ha:
+      platform: select
+      name: Post-heater
+  airflow_difference:
+    address: 13
+    offset: -50.0
+    groups: [advanced, ventilation]
+    ha:
+      platform: number
+      name: "Air volume flow difference, ETA-Balance"
+      min: -50.0
+      max: 50.0
+      entity_category: config
+  defrost_on:
+    address: 14
+    multiplier: 0.1
+    offset: -100.0
+    groups: [advanced, defrost]
+    ha:
+      platform: number
+      name: Defrost on
+      min: -100.0
+      max: 100.0
+      step: 0.1
+      entity_category: config
+  defrost_time:
+    address: 15
+    groups: [advanced, defrost]
+    ha:
+      platform: number
+      name: Defrost time
+      min: 0.0
+      max: 1000.0
+      entity_category: config
+  defrost_pause:
+    address: 16
+    groups: [advanced, defrost]
+    ha:
+      platform: number
+      name: Defrost pause
+      min: 0.0
+      max: 1000.0
+      entity_category: config
+  defrost_difference:
+    address: 17
+    multiplier: 0.1
+    groups: [advanced, defrost]
+    ha:
+      platform: number
+      name: Defrost difference
+      min: 0.0
+      max: 100.0
+      step: 0.1
+      entity_category: config
+  supply_fan_stop_time:
+    address: 18
+    groups: [advanced, fan_control]
+    ha:
+      platform: number
+      name: Supply fan stopping time
+      min: 0.0
+      max: 1000.0
+      entity_category: config
+  exhaust_fan_speed_limit:
+    address: 19
+    groups: [advanced, defrost]
+    ha:
+      platform: number
+      name: Defrost speed limit exhaust fan
+      min: 0.0
+      max: 10000.0
+      entity_category: config
+  supply_temp_max:
+    address: 20
+    multiplier: 0.1
+    offset: -100.0
+    groups: [advanced, temperatures]
+    ha:
+      platform: number
+      name: Maximum supply air temperature
+      min: -100.0
+      max: 100.0
+      step: 0.1
+      entity_category: config
+  supply_temp_min:
+    address: 21
+    multiplier: 0.1
+    offset: -100.0
+    groups: [advanced, temperatures]
+    ha:
+      platform: number
+      name: Minimum supply air temperature
+      min: -100.0
+      max: 100.0
+      step: 0.1
+      entity_category: config
+  heating_kp:
+    address: 25
+    groups: [advanced, preheater]
+    ha:
+      platform: number
+      name: Heating KP
+      min: 0.0
+      max: 10000.0
+      entity_category: config
+  heating_ti:
+    address: 26
+    groups: [advanced, preheater]
+    ha:
+      platform: number
+      name: Heating TI
+      min: 0.0
+      max: 10000.0
+      entity_category: config
+  mixer_cycle:
+    address: 27
+    groups: [advanced, fan_control]
+    ha:
+      platform: number
+      name: Mixing valve cycle time
+      min: 0.0
+      max: 1000.0
+      entity_category: config
+  mixing_valve_time:
+    address: 28
+    multiplier: 0.1
+    groups: [advanced, fan_control]
+    ha:
+      platform: number
+      name: Mixing valve running time
+      min: 0.0
+      max: 600.0
+      step: 0.1
+      entity_category: config
+  filter_time:
+    address: 29
+    groups: [advanced, filter]
+    ha:
+      platform: number
+      name: Filter time
+      min: 0.0
+      max: 10000.0
+      entity_category: config
+  ext_e2_frost_level_3:
+    address: 30
+    groups: [advanced, external_sensors]
+    map:
+      1: Frost protection
+      2: LVL3
+    ha:
+      platform: select
+      name: External digital input E2
+  ext_level_3_stop_time:
+    address: 31
+    groups: [advanced, external_sensors]
+    ha:
+      platform: number
+      name: External digital input E2 - Ventilation level 3 stopping time
+      min: 0.0
+      max: 1000.0
+      entity_category: config
+  condensate_threshold:
+    address: 32
+    groups: [advanced, defrost]
+    ha:
+      platform: number
+      name: Condensate threshold
+      min: 0.0
+      max: 4095.0
+      entity_category: config
+  basic_ventilation_config:
+    address: 34
+    groups: [advanced, ventilation]
+    map:
+      0: standby
+      1: basic ventilation
+    ha:
+      platform: select
+      name: Configuration ventilation level
+  powersave_at_stdby:
+    address: 35
+    groups: [advanced, system]
+    ha:
+      platform: number
+      name: Powersave at Standby
+      min: 0.0
+      max: 1.0
+      entity_category: config
+  supply_setpoint_cycle:
+    address: 36
+    groups: [advanced, temperatures]
+    ha:
+      platform: number
+      name: Supply air setpoint cycle
+      min: 0.0
+      max: 1000.0
+      entity_category: config
+  internes_nhr:
+    address: 37
+    groups: [advanced, preheater]
+    ha:
+      platform: number
+      name: Internal post heater
+      min: 0.0
+      max: 1.0
+      entity_category: config
+  fresh_air_temp:
+    address: 38
+    multiplier: 0.1
+    offset: -100.0
+    groups: [advanced, temperatures]
+    ha:
+      platform: number
+      name: Fresh air temperature
+      min: -100.0
+      max: 100.0
+      step: 0.1
+      entity_category: config
+  co2_reg_kp:
+    address: 41
+    groups: [advanced, co2_control]
+    ha:
+      platform: number
+      name: CO2 KP
+      min: 0.0
+      max: 10000.0
+      entity_category: config
+  co2_reg_ti:
+    address: 42
+    groups: [advanced, co2_control]
+    ha:
+      platform: number
+      name: CO2 TI
+      min: 0.0
+      max: 10000.0
+      entity_category: config
+  co2_reg_takt:
+    address: 43
+    groups: [advanced, co2_control]
+    ha:
+      platform: number
+      name: CO2 cycle
+      min: 0.0
+      max: 10000.0
+      entity_category: config
+  humidity_max_time_level_3:
+    address: 46
+    groups: [advanced, humidity_control]
+    ha:
+      platform: number
+      name: Relative humidity maximum time in level 3
+      min: 0.0
+      max: 10000.0
+      entity_category: config
+  sensor_config:
+    address: 47
+    groups: [controller]
+    map:
+      0: "1xCo2 & 1xRH"
+      1: "2xCo2"
+      2: "2xRH"
+      3: No Sensor
+    ha:
+      platform: select
+      name: Sensor configuration
+  dst_auto:
+    address: 48
+    groups: [advanced, firmware]
+    ha:
+      platform: number
+      name: Summer/Winter Time change
+      min: 0.0
+      max: 1.0
+      entity_category: config
+  test_var1:
+    address: 49
+    groups: [advanced, heat_exchanger]
+    map:
+      0: Normal
+      1: Heat recovery
+      2: Bypass
+      3: Preheat
+      4: Error
+    ha:
+      platform: select
+      name: Test Bypass damper
+  test_var2:
+    address: 50
+    groups: [advanced, fan_control]
+    map:
+      0: "OFF"
+      100: "100%"
+    ha:
+      platform: select
+      name: Test supply air fan
+  test_var3:
+    address: 51
+    groups: [advanced, fan_control]
+    map:
+      0: "OFF"
+      100: "100%"
+    ha:
+      platform: select
+      name: Test exhaust air fan
+  test_var4:
+    address: 52
+    groups: [controller]
+    map:
+      0: "OFF"
+      1: ON+Preheater_OFF
+      7: "K1_On+Preheater_100%"
+      8: "K1_On+Preheater_0%"
+    ha:
+      platform: select
+      name: Test mode
+  reset_to_default:
+    address: 53
+    write_always: true  # a command: re-sending the same value must act again
+    groups: [advanced, system]
+    ha:
+      platform: number
+      name: Reset to factory settings
+      min: 0.0
+      max: 65530.0
+      entity_category: config
+  reset_hour_counter:
+    address: 54
+    write_always: true  # a command: re-sending the same value must act again
+    groups: [advanced, system]
+    ha:
+      platform: number
+      name: Reset operating hours counter
+      min: 0.0
+      max: 65530.0
+      unit_of_measurement: h
+      device_class: duration
+      entity_category: config
+  clear_error_log_button:
+    address: 63
+    write_value: 1
+    groups: [advanced, faults]
+    ha:
+      platform: button
+      name: Clear error log
+      icon: "mdi:playlist-remove"
+      entity_category: config
+  reset_filter_error_button:
+    address: 63
+    write_value: 2
+    groups: [advanced, filter]
+    ha:
+      platform: button
+      name: Reset Filter Error
+      icon: "mdi:filter-remove-outline"
+      entity_category: config
+  test_sd_card:
+    address: 55
+    write_always: true  # a command: re-sending the same value must act again
+    groups: [controller]
+    ha:
+      platform: number
+      name: Test SD-Card
+      min: 0.0
+      max: 1.0
+      entity_category: config
+  supply_setpoint_low:
+    address: 56
+    multiplier: 0.1
+    offset: -100.0
+    groups: [advanced, temperatures]
+    ha:
+      platform: number
+      name: Low supply air temperature setpoint
+      min: -100.0
+      max: 100.0
+      step: 0.1
+      entity_category: config
+  room_setpoint_low:
+    address: 57
+    multiplier: 0.1
+    offset: -100.0
+    groups: [advanced, temperatures]
+    ha:
+      platform: number
+      name: Low room air temperature setpoint
+      min: -100.0
+      max: 100.0
+      step: 0.1
+      entity_category: config
+  extract_setpoint_low:
+    address: 58
+    multiplier: 0.1
+    offset: -100.0
+    groups: [advanced, temperatures]
+    ha:
+      platform: number
+      name: Low extract air temperature setpoint
+      min: -100.0
+      max: 100.0
+      step: 0.1
+      entity_category: config
+  fan_type:
+    address: 59
+    groups: [advanced, fan_control]
+    map:
+      0: "120mm"
+      1: "140mm"
+      2: "160mm"
+    ha:
+      platform: select
+      name: Fan type
+  max_fanspeed_ls1:
+    address: 60
+    groups: [advanced, fan_control]
+    ha:
+      platform: number
+      name: Maximum fanspeed difference ventilation level 1
+      min: 0.0
+      max: 5000.0
+      entity_category: config
+  max_fanspeed_ls2:
+    address: 61
+    groups: [advanced, fan_control]
+    ha:
+      platform: number
+      name: Maximum fanspeed difference ventilation level 2
+      min: 0.0
+      max: 5000.0
+      entity_category: config
+  max_fanspeed_ls3:
+    address: 62
+    groups: [advanced, fan_control]
+    ha:
+      platform: number
+      name: Maximum fanspeed difference ventilation level 3
+      min: 0.0
+      max: 5000.0
+      entity_category: config
+  ahu_type:
+    address: 64
+    groups: [advanced, firmware]
+    map:
+      0: LG150
+      1: LG250
+      3: LG320
+    ha:
+      platform: select
+      name: AHU Type
+  ahu_type_hw:
+    address: 64
+    groups: [advanced]
+    map:
+      0: LG150
+      1: LG250
+      3: LG320
+    internal: true
+  vhr_ssr_temp:
+    address: 65
+    multiplier: 0.1
+    offset: -100.0
+    groups: [advanced, preheater]
+    ha:
+      platform: number
+      name: Preheater control temperature
+      min: -100.0
+      max: 100.0
+      step: 0.1
+      entity_category: config
+  vhr_ssr_pid_p:
+    address: 66
+    groups: [advanced, preheater]
+    ha:
+      platform: number
+      name: Pre heater SSR Reg KP
+      min: 0.0
+      max: 10000.0
+      entity_category: config
+  vhr_ssr_pid_i:
+    address: 67
+    groups: [advanced, preheater]
+    ha:
+      platform: number
+      name: Pre heater SSR Reg TI
+      min: 0.0
+      max: 10000.0
+      entity_category: config
+  preheater_pid_cycle:
+    address: 68
+    groups: [advanced, preheater]
+    ha:
+      platform: number
+      name: Pre heater SSR PWM Time
+      min: 10.0
+      max: 240.0
+      entity_category: config
+  bypass_damper_type:
+    address: 69
+    groups: [advanced, heat_exchanger]
+    map:
+      0: "2xdamper for LG150"
+      1: Relay K6 for LG250A
+    ha:
+      platform: select
+      name: Bypass damper type
+  bypass_position_counter:
+    address: 71
+    groups: [advanced, heat_exchanger]
+    ha:
+      platform: number
+      name: Counter bypass position
+      min: 0.0
+      max: 65000.0
+      entity_category: config
+  heat_recovery_position_counter:
+    address: 72
+    groups: [advanced, heat_exchanger]
+    ha:
+      platform: number
+      name: Counter heat recovery position
+      min: 0.0
+      max: 65000.0
+      entity_category: config
+  preheater_damper_counter:
+    address: 73
+    groups: [advanced, preheater]
+    ha:
+      platform: number
+      name: Damper counter preheater
+      min: 0.0
+      max: 65000.0
+      entity_category: config
+  damper_m1_time:
+    address: 74
+    groups: [advanced, fan_control]
+    ha:
+      platform: number
+      name: Damper M1 time
+      min: 0.0
+      max: 65000.0
+      entity_category: config
+  damper_m2_time:
+    address: 75
+    groups: [advanced, fan_control]
+    ha:
+      platform: number
+      name: Damper M2 time
+      min: 0.0
+      max: 65000.0
+      entity_category: config
+  modbusadresse:
+    address: 79
+    groups: [advanced, modbus_config]
+    ha:
+      platform: number
+      name: Modbus address
+      min: 1.0
+      max: 247.0
+      entity_category: config
+  modbusbaudrate:
+    address: 80
+    groups: [advanced, modbus_config]
+    map:
+      0: "9600"
+      1: "19200"
+    ha:
+      platform: select
+      name: Modbus baud rate
+  modbusparitet:
+    address: 81
+    groups: [advanced, modbus_config]
+    map:
+      0: NONE
+      1: EVEN
+      2: ODD
+    ha:
+      platform: select
+      name: Modbus parity
+  modbusschreibenerlaubt:
+    address: 82
+    groups: [advanced, modbus_config]
+    map:
+      0: Disabled
+      1: Enabled
+    ha:
+      platform: select
+      name: Modbus write
+  bypass_current_limit:
+    address: 99
+    groups: [advanced, heat_exchanger]
+    ha:
+      platform: number
+      name: Bypass current limit
+      min: 0.0
+      max: 1000.0
+      entity_category: config
+  time_program_airflow_enable:
+    address: 103
+    groups: [advanced, ventilation]
+    map:
+      0: Disable
+      1: Enable
+    ha:
+      platform: select
+      name: Time program air volume flow
+  time_program_temp_enable:
+    address: 104
+    groups: [advanced, ventilation]
+    map:
+      0: Disable
+      1: Enable
+    ha:
+      platform: select
+      name: Time program temperature control
+  firmwareverbt:
+    address: 105
+    groups: [advanced, firmware]
+    ha:
+      platform: number
+      name: Firmware Version Touch Display
+      min: 0.0
+      max: 65535.0
+      entity_category: config
+  adc_ntc_sbt:
+    address: 106
+    groups: [controller]
+    ha:
+      platform: number
+      name: AdcNtcsBT
+      min: 0.0
+      max: 65535.0
+      entity_category: config
+  adc_ntc_pcb_int:
+    address: 107
+    groups: [controller]
+    ha:
+      platform: number
+      name: AdcNtcPCBNtcIntBT
+      min: 0.0
+      max: 65535.0
+      entity_category: config
+  adc_ntc_pcb_ext:
+    address: 108
+    groups: [controller]
+    ha:
+      platform: number
+      name: AdcNtcPCBNtcExtBT
+      min: 0.0
+      max: 65535.0
+      entity_category: config
+  currentmodebt:
+    address: 109
+    groups: [controller]
+    ha:
+      platform: number
+      name: CurrentModeBt
+      min: 0.0
+      max: 65535.0
+      entity_category: config
+  t2addatlowpower:
+    address: 110
+    multiplier: 0.1
+    offset: -100.0
+    groups: [advanced, temperatures]
+    ha:
+      platform: number
+      name: T2addAtLowPower
+      min: 0.0
+      max: 30.0
+      step: 0.1
+      entity_category: config
+  t2addathipower:
+    address: 111
+    multiplier: 0.1
+    offset: -100.0
+    groups: [advanced, temperatures]
+    ha:
+      platform: number
+      name: T2addAtHiPower
+      min: 0.0
+      max: 30.0
+      step: 0.1
+      entity_category: config
+  t2offset:
+    address: 112
+    multiplier: 0.1
+    offset: -100.0
+    groups: [advanced, temperatures]
+    ha:
+      platform: number
+      name: T2-Offset
+      min: -10.0
+      max: 10.0
+      step: 0.1
+      entity_category: config
+  t2intextcomp:
+    address: 113
+    multiplier: 0.1
+    groups: [advanced, external_sensors]
+    ha:
+      platform: number
+      name: T2 internal to external compensation
+      min: 0.0
+      max: 10.0
+      step: 0.1
+      entity_category: config
+  language:
+    address: 114
+    groups: [advanced, firmware]
+    map:
+      0: DE
+      1: EN
+      2: FR
+      3: NL
+      4: CZ
+      5: SVK
+      6: IT
+      7: SLO
+      8: ESP
+      9: PL
+    ha:
+      platform: select
+      name: Language
+  screensavertime:
+    address: 115
+    groups: [advanced, firmware]
+    ha:
+      platform: number
+      name: Screensaver time
+      min: 1.0
+      max: 600.0
+      entity_category: config
+  lockmainscreen:
+    address: 116
+    groups: [advanced, firmware]
+    ha:
+      platform: number
+      name: Lock main screen
+      min: 0.0
+      max: 1.0
+      entity_category: config
+  tohomescreentimeout:
+    address: 117
+    groups: [advanced, firmware]
+    ha:
+      platform: number
+      name: Back to home screen timeout
+      min: 10.0
+      max: 600.0
+      entity_category: config
+  password:
+    address: 118
+    groups: [advanced, firmware]
+    ha:
+      platform: number
+      name: Password
+      min: 0.0
+      max: 9999.0
+      entity_category: config
+  userpassword:
+    address: 119
+    groups: [advanced, firmware]
+    ha:
+      platform: number
+      name: User password
+      min: 0.0
+      max: 9999.0
+      entity_category: config
+
+# Input registers: 16-bit words, read-only (Modbus FC04 read).
+input:
+  room_temp_display:
+    address: 29
+    multiplier: 0.1
+    offset: -100
+    groups: [standard, temperatures]
+    ha:
+      platform: sensor
+      name: Temperatur Raum Display
+      unit_of_measurement: "°C"
+      device_class: temperature
+      state_class: measurement
+      precision: 1
+      icon: "mdi:thermometer"
+  outdoor_air_temp:
+    address: 30
+    multiplier: 0.1
+    offset: -100
+    groups: [basic, temperatures]
+    ha:
+      platform: sensor
+      name: Temperatur Außenluft
+      unit_of_measurement: "°C"
+      device_class: temperature
+      state_class: measurement
+      precision: 1
+      icon: "mdi:thermometer"
+  exhaust_air_temp:
+    address: 31
+    multiplier: 0.1
+    offset: -100
+    groups: [standard, temperatures]
+    ha:
+      platform: sensor
+      name: Temperatur Fortluft
+      unit_of_measurement: "°C"
+      device_class: temperature
+      state_class: measurement
+      precision: 1
+      icon: "mdi:thermometer"
+  extract_air_temp:
+    address: 32
+    multiplier: 0.1
+    offset: -100
+    groups: [basic, temperatures]
+    ha:
+      platform: sensor
+      name: Abluft Temperatur
+      unit_of_measurement: "°C"
+      device_class: temperature
+      state_class: measurement
+      precision: 1
+      icon: "mdi:thermometer"
+  supply_air_temp:
+    address: 33
+    multiplier: 0.1
+    offset: -100
+    groups: [basic, temperatures]
+    ha:
+      platform: sensor
+      name: Zuluft Temperatur
+      unit_of_measurement: "°C"
+      device_class: temperature
+      state_class: measurement
+      precision: 1
+      icon: "mdi:thermometer"
+  post_heater_supply_temp:
+    address: 34
+    multiplier: 0.1
+    offset: -100
+    groups: [standard, preheater]
+    ha:
+      platform: sensor
+      name: Temperatur Nachheizregister Zuluft
+      unit_of_measurement: "°C"
+      device_class: temperature
+      state_class: measurement
+      precision: 1
+      icon: "mdi:thermometer"
+  supply_fan_speed:
+    address: 39
+    groups: [standard, fan_control]
+    ha:
+      platform: sensor
+      name: Zuluft Ventilatordrehzahl
+      unit_of_measurement: rpm
+      state_class: measurement
+      icon: "mdi:fan"
+  exhaust_fan_speed:
+    address: 40
+    groups: [standard, fan_control]
+    ha:
+      platform: sensor
+      name: Abluft Ventilatordrehzahl
+      unit_of_measurement: rpm
+      state_class: measurement
+      icon: "mdi:fan"
+  supply_fan_power:
+    address: 44
+    groups: [standard, fan_control]
+    ha:
+      platform: sensor
+      name: Zuluft Ventilatorleistung
+      unit_of_measurement: "%"
+      state_class: measurement
+      icon: "mdi:fan"
+  exhaust_fan_power:
+    address: 45
+    groups: [standard, fan_control]
+    ha:
+      platform: sensor
+      name: Abluft Ventilatorleistung
+      unit_of_measurement: "%"
+      state_class: measurement
+      icon: "mdi:fan"
+  supply_airflow:
+    address: 46
+    groups: [standard, ventilation]
+    ha:
+      platform: sensor
+      name: Zuluft Luftstrom
+      unit_of_measurement: m³/h
+      state_class: measurement
+      icon: "mdi:air-filter"
+  exhaust_airflow:
+    address: 47
+    groups: [standard, ventilation]
+    ha:
+      platform: sensor
+      name: Abluft Luftstrom
+      unit_of_measurement: m³/h
+      state_class: measurement
+      icon: "mdi:air-filter"
+  operating_status:
+    address: 48
+    groups: [basic, ventilation]
+    map:
+      0: CPU Startup
+      1: Standby
+      2: Anlauf
+      3: Betrieb
+      4: Nachlauf
+      5: Standby Powersafe
+      6: Testmodus
+    ha:
+      platform: sensor
+      name: Betriebsstatus
+      icon: "mdi:state-machine"
+  filter_remaining_time:
+    address: 50
+    groups: [basic, filter]
+    ha:
+      platform: sensor
+      name: Filter Reststandzeit
+      unit_of_measurement: h
+      state_class: measurement
+      icon: "mdi:timer-sand"
+  current_ventilation_level:
+    address: 59
+    groups: [basic, ventilation]
+    map:
+      0: Standby
+      1: Stufe 1
+      2: Stufe 2
+      3: Stufe 3
+      4: Grundlüftung
+      6: AUS von extern
+      7: Fehler
+    ha:
+      platform: sensor
+      name: Aktuelle Lüftungsstufe
+      icon: "mdi:stairs"
+  fan_1_hours:
+    address: 87
+    groups: [advanced, fan_control]
+    ha:
+      platform: sensor
+      name: Lüfter 1 Stunden
+      unit_of_measurement: h
+      state_class: total_increasing
+      icon: "mdi:timer-sand"
+  fan_2_hours:
+    address: 81
+    groups: [advanced, fan_control]
+    ha:
+      platform: sensor
+      name: Lüfter 2 Stunden
+      unit_of_measurement: h
+      state_class: total_increasing
+      icon: "mdi:timer-sand"
+  fan_3_hours:
+    address: 82
+    groups: [advanced, fan_control]
+    ha:
+      platform: sensor
+      name: Lüfter 3 Stunden
+      unit_of_measurement: h
+      state_class: total_increasing
+      icon: "mdi:timer-sand"
+  fan_basic_hours:
+    address: 83
+    groups: [advanced, fan_control]
+    ha:
+      platform: sensor
+      name: Lüfter Grund Stunden
+      unit_of_measurement: h
+      state_class: total_increasing
+      icon: "mdi:timer-sand"
+  heating_element_hours:
+    address: 85
+    groups: [advanced, preheater]
+    ha:
+      platform: sensor
+      name: Heizelement Stunden
+      unit_of_measurement: h
+      state_class: total_increasing
+      icon: "mdi:timer-sand"
+  bypass_damper_position:
+    address: 51
+    groups: [standard, heat_exchanger]
+    map:
+      1: Wärmerückgewinnung
+      2: Bypass
+      3: Vorheizregister
+      4: Fehler
+    ha:
+      platform: sensor
+      name: Position Bypassklappe
+      icon: "mdi:valve"
+  humidity_sensor_1:
+    address: 91
+    groups: [standard, humidity_control]
+    ha:
+      platform: sensor
+      name: Feuchtesensor 1
+      unit_of_measurement: "%"
+      device_class: humidity
+      state_class: measurement
+      icon: "mdi:water"
+  humidity_sensor_2:
+    address: 92
+    groups: [standard, humidity_control]
+    ha:
+      platform: sensor
+      name: Feuchtesensor 2
+      unit_of_measurement: "%"
+      device_class: humidity
+      state_class: measurement
+      icon: "mdi:water"
+  co2_sensor_1:
+    address: 89
+    groups: [standard, co2_control]
+    ha:
+      platform: sensor
+      name: CO2 Sensor 1
+      unit_of_measurement: ppm
+      device_class: carbon_dioxide
+      state_class: measurement
+      icon: "mdi:water"
+  co2_sensor_2:
+    address: 90
+    groups: [standard, co2_control]
+    ha:
+      platform: sensor
+      name: CO2 Sensor 2
+      unit_of_measurement: ppm
+      device_class: carbon_dioxide
+      state_class: measurement
+      icon: "mdi:water"
+  adc_temp_t2:
+    address: 0
+    groups: [controller]
+    ha:
+      platform: sensor
+      name: ADC temperature T2
+  adc_temp_t1:
+    address: 1
+    groups: [controller]
+    ha:
+      platform: sensor
+      name: ADC temperature T1
+  adc_analog_in_s1:
+    address: 2
+    groups: [controller]
+    ha:
+      platform: sensor
+      name: ADC analog input S1 (0-10 V)
+  adc_analog_in_s2:
+    address: 3
+    groups: [controller]
+    ha:
+      platform: sensor
+      name: ADC analog input S2 (0-10 V)
+  adc_24v_rail:
+    address: 4
+    groups: [controller]
+    ha:
+      platform: sensor
+      name: ADC 24 V rail
+  adc_3v3_rail:
+    address: 5
+    groups: [controller]
+    ha:
+      platform: sensor
+      name: ADC 3.3 V rail
+  adc_temp_t3:
+    address: 6
+    groups: [controller]
+    ha:
+      platform: sensor
+      name: ADC temperature T3
+  adc_temp_t4:
+    address: 7
+    groups: [controller]
+    ha:
+      platform: sensor
+      name: ADC temperature T4
+  adc_temp_t5:
+    address: 8
+    groups: [controller]
+    ha:
+      platform: sensor
+      name: ADC temperature T5
+  adc_motors_m1_m2:
+    address: 9
+    groups: [controller]
+    ha:
+      platform: sensor
+      name: ADC motors M1 & M2
+  adc_condensate:
+    address: 10
+    groups: [controller]
+    ha:
+      platform: sensor
+      name: ADC condensate sensor
+  adc_pressure_2:
+    address: 11
+    groups: [controller]
+    ha:
+      platform: sensor
+      name: ADC pressure 2
+  adc_pressure_1:
+    address: 12
+    groups: [controller]
+    ha:
+      platform: sensor
+      name: ADC pressure 1
+  adc_pressure_ref:
+    address: 13
+    groups: [controller]
+    ha:
+      platform: sensor
+      name: ADC pressure reference
+  digital_in_e1:
+    address: 14
+    groups: [controller]
+    ha:
+      platform: sensor
+      name: Digital input E1
+  digital_in_e2:
+    address: 15
+    groups: [controller]
+    ha:
+      platform: sensor
+      name: Digital input E2
+  relay_k1:
+    address: 16
+    groups: [controller]
+    ha:
+      platform: sensor
+      name: "Relay K1 Preheater, GHX, ODA damper"
+  relay_k2:
+    address: 17
+    groups: [controller]
+    ha:
+      platform: sensor
+      name: Relay K2 Fans
+  relay_k3:
+    address: 18
+    groups: [controller]
+    ha:
+      platform: sensor
+      name: Relay K3 Water post-heater pump
+  relay_k4:
+    address: 19
+    groups: [controller]
+    ha:
+      platform: sensor
+      name: Relay K4 Mixing valve opening/Post-heater level 1
+  relay_k5:
+    address: 20
+    groups: [controller]
+    ha:
+      platform: sensor
+      name: Relay K4 Mixing valve closing/Post-heater level 2
+  relay_k6:
+    address: 21
+    groups: [controller]
+    ha:
+      platform: sensor
+      name: Relay K6 Error indication (LG150)/Bypass damper
+  sd_card_present:
+    address: 22
+    groups: [controller]
+    ha:
+      platform: sensor
+      name: SD card present
+  # The two firmware versions are shown on the device-info page (device.sw_version),
+  # so they are internal read sources rather than sensors of their own.
+  controller_fw_version:
+    address: 23
+    multiplier: 0.1
+    internal: true
+  panel_fw_version:
+    address: 24
+    multiplier: 0.1
+    internal: true
+  lg_model:
+    address: 25
+    groups: [advanced, firmware]
+    ha:
+      platform: sensor
+      name: LG model
+  fan_model:
+    address: 26
+    groups: [advanced, firmware]
+    ha:
+      platform: sensor
+      name: Fan model
+  s1_0_10vin:
+    address: 35
+    multiplier: 0.1
+    groups: [advanced, fan_control]
+    ha:
+      platform: sensor
+      name: S1 0-10Vin
+  s2_0_10vin:
+    address: 36
+    multiplier: 0.1
+    groups: [advanced, fan_control]
+    ha:
+      platform: sensor
+      name: S2 0-10Vin
+  e1_dig_in:
+    address: 37
+    groups: [controller]
+    ha:
+      platform: sensor
+      name: E1 Din ext. Off
+  e2_dig_in:
+    address: 38
+    groups: [controller]
+    ha:
+      platform: sensor
+      name: E2 Din ext. Level3
+  e3_in:
+    address: 41
+    groups: [controller]
+    ha:
+      platform: sensor
+      name: Condensate watchdog
+  pressure_p1:
+    address: 42
+    groups: [controller]
+    ha:
+      platform: sensor
+      name: Pressure_P1
+  pressure_p2:
+    address: 43
+    groups: [controller]
+    ha:
+      platform: sensor
+      name: Pressure_P2
+  current_defrost_time:
+    address: 49
+    groups: [advanced, defrost]
+    ha:
+      platform: sensor
+      name: Current defrost time
+  extract_defrost_status:
+    address: 52
+    groups: [advanced, defrost]
+    ha:
+      platform: sensor
+      name: Frost ExtractAir defrost status
+  extract_defrost_error_counter:
+    address: 53
+    groups: [advanced, defrost]
+    ha:
+      platform: sensor
+      name: Frost ExtractAir defrost error counter
+  mixer_position:
+    address: 54
+    groups: [advanced, fan_control]
+    ha:
+      platform: sensor
+      name: Mixing valve position
+  supply_setpoint_calculated:
+    address: 55
+    multiplier: 0.1
+    groups: [advanced, temperatures]
+    ha:
+      platform: sensor
+      name: SUP-T setpoint calculated
+  co2_reg_out:
+    address: 56
+    groups: [advanced, co2_control]
+    ha:
+      platform: sensor
+      name: CO2 control signal
+  dst_status:
+    address: 57
+    groups: [advanced, firmware]
+    ha:
+      platform: sensor
+      name: Summer/winter time
+  vhr_ssr_reg_out:
+    address: 58
+    groups: [advanced, preheater]
+    ha:
+      platform: sensor
+      name: Preheater control signal
+  fault_z01:
+    address: 60
+    groups: [advanced, faults]
+    ha:
+      platform: sensor
+      name: Z01 T difference GHX
+  fault_z02:
+    address: 61
+    groups: [advanced, faults]
+    ha:
+      platform: sensor
+      name: Z02 Operating panel
+  fault_z03:
+    address: 62
+    groups: [advanced, faults]
+    ha:
+      platform: sensor
+      name: Z03 Frost protection Din2
+  fault_z04:
+    address: 63
+    groups: [advanced, faults]
+    ha:
+      platform: sensor
+      name: Z04 Exhaust fan shorted
+  fault_z05:
+    address: 64
+    groups: [advanced, faults]
+    ha:
+      platform: sensor
+      name: Z05 Supply fan shorted
+  fault_z06:
+    address: 65
+    groups: [advanced, faults]
+    ha:
+      platform: sensor
+      name: Z06 T1 Outdoor air shorted
+  fault_z07:
+    address: 66
+    groups: [advanced, faults]
+    ha:
+      platform: sensor
+      name: Z07 T2 Exhaust air shorted
+  fault_z08:
+    address: 67
+    groups: [advanced, faults]
+    ha:
+      platform: sensor
+      name: Z08 T3 Extract air shorted
+  fault_z09:
+    address: 68
+    groups: [advanced, faults]
+    ha:
+      platform: sensor
+      name: Z09 T4 Supply air shorted
+  fault_z10:
+    address: 69
+    groups: [advanced, faults]
+    ha:
+      platform: sensor
+      name: Z10 T5 ODA external shorted
+  fault_z11:
+    address: 70
+    groups: [advanced, faults]
+    ha:
+      platform: sensor
+      name: Z11 T1 Outdoor air open circuit
+  fault_z12:
+    address: 71
+    groups: [advanced, faults]
+    ha:
+      platform: sensor
+      name: Z12 T2 Exhaust air open circuit
+  fault_z13:
+    address: 72
+    groups: [advanced, faults]
+    ha:
+      platform: sensor
+      name: Z13 T3 Extract air open circuit
+  fault_z14:
+    address: 73
+    groups: [advanced, faults]
+    ha:
+      platform: sensor
+      name: Z14 T4 Supply air open circuit
+  fault_z15:
+    address: 74
+    groups: [advanced, faults]
+    ha:
+      platform: sensor
+      name: Z15 T5 ODA(LG250A)_SUP(Post-heater) external open circuit
+  fault_z16:
+    address: 75
+    groups: [advanced, faults]
+    ha:
+      platform: sensor
+      name: Z16 Change filters
+  fault_z17:
+    address: 76
+    groups: [advanced, faults]
+    ha:
+      platform: sensor
+      name: Z17 Condensate drip tray
+  fault_z18:
+    address: 77
+    groups: [advanced, faults]
+    ha:
+      platform: sensor
+      name: Z18 Dampers
+  fault_z19:
+    address: 78
+    groups: [advanced, faults]
+    ha:
+      platform: sensor
+      name: Z19 Fan speed difference - basic ventilation
+  fault_z20:
+    address: 79
+    groups: [advanced, faults]
+    ha:
+      platform: sensor
+      name: Z20 Fan speed difference too high
+  fault_z21:
+    address: 80
+    groups: [advanced, faults]
+    ha:
+      platform: sensor
+      name: Z21 Post-heater frost protection
+  fan_total_hours:
+    address: 84
+    groups: [standard, fan_control]
+    ha:
+      platform: sensor
+      name: Total operating hours
+      unit_of_measurement: h
+      device_class: duration
+      state_class: measurement
+  bypass_hours:
+    address: 86
+    groups: [advanced, heat_exchanger]
+    ha:
+      platform: sensor
+      name: Operating hours bypass
+      unit_of_measurement: h
+      device_class: duration
+      state_class: measurement
+  fan_level_1_hours:
+    address: 88
+    groups: [advanced, fan_control]
+    ha:
+      platform: sensor
+      name: Operating hours ventilation level 1
+      unit_of_measurement: h
+      device_class: duration
+      state_class: measurement
+
+# Templates: composite Home Assistant entities derived from the registers above.
+template:
+  ventilation:
+    ha:
+      platform: fan
+      name: Lüftung
+    groups: [basic, ventilation]
+    state: "{{ ventilation_level_raw is not none and ventilation_level_raw > 0 }}"
+    preset_mode: "{{ {1: 'Stufe 1', 2: 'Stufe 2', 3: 'Stufe 3', 4: 'Grundlüftung'}.get(ventilation_level_raw) }}"
+    preset_modes: [Grundlüftung, Stufe 1, Stufe 2, Stufe 3]
+    turn_on:
+      entity: ventilation_level_raw
+      value: 2
+    turn_off:
+      entity: ventilation_level_raw
+      value: 0
+    set_preset_mode:
+      entity: ventilation_level_raw
+      map:
+        Grundlüftung: 4
+        Stufe 1: 1
+        Stufe 2: 2
+        Stufe 3: 3
+  klima:
+    ha:
+      platform: climate
+      name: Klima
+    groups: [basic, temperatures]
+    current_temperature: |-
+      {{ {'Zuluft': supply_air_temp,
+          'Raum': room_temp_display,
+          'Abluft': extract_air_temp}.get(temperature_control_mode_select) }}
+    target_temperature: |-
+      {{ {'Zuluft': supply_temp_setpoint,
+          'Raum': room_temp_setpoint,
+          'Abluft': extract_temp_setpoint}.get(temperature_control_mode_select) }}
+    hvac_mode: "{{ 'cool' if key('summer_winter_mode_select') == 1 else 'heat' }}"
+    hvac_action: |-
+      {{ 'idle' if current_ventilation_level not in ['Stufe 1', 'Stufe 2', 'Stufe 3', 'Grundlüftung']
+         else ('cooling' if key('summer_winter_mode_select') == 1 else 'heating')
+              if key('bypass_damper_position') == 2
+         else 'fan' }}
+    min_temp: 15
+    max_temp: 30
+    temp_step: 0.5
+    set_temperature:
+      by: "{{ temperature_control_mode_select }}"
+      cases:
+        Zuluft:
+          entity: supply_temp_setpoint
+        Raum:
+          entity: room_temp_setpoint
+        Abluft:
+          entity: extract_temp_setpoint
+    set_hvac_mode:
+      entity: summer_winter_mode_select
+      map:
+        heat: Winter
+        cool: Sommer
+
+# Translations: per-language text for this device's human-facing strings (device model, group labels, entity names, map/flag values), keyed by the source string.
+
+translations:
+  Lüftungsgerät LG 150 - LG 250:
+    de: Lüftungsgerät LG 150 - LG 250
+    en: Ventilation unit LG 150 - LG 250
+  CO2 control:
+    en: CO2 control
+    de: CO2 Regelung
+  Humidity control:
+    en: Humidity control
+    de: Luftfeuchtigkeit Regelung
+  An:
+    de: An
+    en: 'On'
+  2xdamper for LG150:
+    de: 2x Klappe für LG150
+    en: 2xdamper for LG150
+  Relay K6 for LG250A:
+    de: Relais K6 für LG250A
+    en: Relay K6 for LG250A
+  Luftfeuchtigkeit Regelung:
+    de: Luftfeuchtigkeit Regelung
+    en: Humidity control
+  CO2 Regelung:
+    de: CO2 Regelung
+    en: CO2 control
+  Reset to factory settings:
+    de: Auf Werkseinstellungen zurücksetzen
+    en: Reset to factory settings
+  Reset Filter Error:
+    de: Filterfehler zurücksetzen
+    en: Reset Filter Error
+  Zuluft Ventilatordrehzahl:
+    de: Zuluft Ventilatordrehzahl
+    en: Supply air fan speed
+  Abluft Ventilatordrehzahl:
+    de: Abluft Ventilatordrehzahl
+    en: Extract air fan speed
+  Relay K1 Preheater, GHX, ODA damper:
+    de: Relais K1 Vorheizregister, EWT, Außenluftklappe
+    en: Relay K1 Preheater, GHX, ODA damper
+  Relay K2 Fans:
+    de: Relais K2 Ventilatoren
+    en: Relay K2 Fans
+  Relay K3 Water post-heater pump:
+    de: Relais K3 Wasser-Nachheizregisterpumpe
+    en: Relay K3 Water post-heater pump
+  Relay K4 Mixing valve opening/Post-heater level 1:
+    de: Relais K4 Mischventil öffnen/Nachheizregister Stufe 1
+    en: Relay K4 Mixing valve opening/Post-heater level 1
+  Relay K4 Mixing valve closing/Post-heater level 2:
+    de: Relais K4 Mischventil schließen/Nachheizregister Stufe 2
+    en: Relay K4 Mixing valve closing/Post-heater level 2
+  Relay K6 Error indication (LG150)/Bypass damper:
+    de: Relais K6 Störmeldung (LG150)/Bypassklappe
+    en: Relay K6 Error indication (LG150)/Bypass damper
+  Frost ExtractAir defrost status:
+    de: Frost Abluft Abtaustatus
+    en: Frost ExtractAir defrost status
+  Frost ExtractAir defrost error counter:
+    de: Frost Abluft Abtau-Fehlerzähler
+    en: Frost ExtractAir defrost error counter
+  Summer/winter time:
+    de: Sommer-/Winterzeit
+    en: Summer/winter time
+  Z01 T difference GHX:
+    de: Z01 T-Differenz EWT
+    en: Z01 T difference GHX
+  Z02 Operating panel:
+    de: Z02 Bedieneinheit
+    en: Z02 Operating panel
+  Z03 Frost protection Din2:
+    de: Z03 Frostschutz Din2
+    en: Z03 Frost protection Din2
+  Z04 Exhaust fan shorted:
+    de: Z04 Fortluftventilator Kurzschluss
+    en: Z04 Exhaust fan shorted
+  Z05 Supply fan shorted:
+    de: Z05 Zuluftventilator Kurzschluss
+    en: Z05 Supply fan shorted
+  Z06 T1 Outdoor air shorted:
+    de: Z06 T1 Außenluft Kurzschluss
+    en: Z06 T1 Outdoor air shorted
+  Z07 T2 Exhaust air shorted:
+    de: Z07 T2 Fortluft Kurzschluss
+    en: Z07 T2 Exhaust air shorted
+  Z08 T3 Extract air shorted:
+    de: Z08 T3 Abluft Kurzschluss
+    en: Z08 T3 Extract air shorted
+  Z09 T4 Supply air shorted:
+    de: Z09 T4 Zuluft Kurzschluss
+    en: Z09 T4 Supply air shorted
+  Z10 T5 ODA external shorted:
+    de: Z10 T5 Außenluft extern Kurzschluss
+    en: Z10 T5 ODA external shorted
+  Z11 T1 Outdoor air open circuit:
+    de: Z11 T1 Außenluft Unterbrechung
+    en: Z11 T1 Outdoor air open circuit
+  Z12 T2 Exhaust air open circuit:
+    de: Z12 T2 Fortluft Unterbrechung
+    en: Z12 T2 Exhaust air open circuit
+  Z13 T3 Extract air open circuit:
+    de: Z13 T3 Abluft Unterbrechung
+    en: Z13 T3 Extract air open circuit
+  Z14 T4 Supply air open circuit:
+    de: Z14 T4 Zuluft Unterbrechung
+    en: Z14 T4 Supply air open circuit
+  Z15 T5 ODA(LG250A)_SUP(Post-heater) external open circuit:
+    de: Z15 T5 Außenluft(LG250A)_Zuluft(Nachheizregister) extern Unterbrechung
+    en: Z15 T5 ODA(LG250A)_SUP(Post-heater) external open circuit
+  Z16 Change filters:
+    de: Z16 Filter wechseln
+    en: Z16 Change filters
+  Z17 Condensate drip tray:
+    de: Z17 Kondensatwanne
+    en: Z17 Condensate drip tray
+  Z18 Dampers:
+    de: Z18 Klappen
+    en: Z18 Dampers
+  Z19 Fan speed difference - basic ventilation:
+    de: Z19 Ventilatordrehzahl-Differenz - Grundlüftung
+    en: Z19 Fan speed difference - basic ventilation
+  Z20 Fan speed difference too high:
+    de: Z20 Ventilatordrehzahl-Differenz zu hoch
+    en: Z20 Fan speed difference too high
+  Z21 Post-heater frost protection:
+    de: Z21 Nachheizregister Frostschutz
+    en: Z21 Post-heater frost protection

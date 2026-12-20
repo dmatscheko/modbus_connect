@@ -1,0 +1,40 @@
+# Augmentation policy for SPH-3600TL-BL_UP. Pure modbus_local_gateway conversion — no grouping/patches.
+# Add an `ops:` list (and optional `device:` block) here to group or tune entities.
+
+# Primary source: Growatt Inverter Modbus RTU Protocol (a.k.a. Protocol II) (V1.24 (first release 2020-04-28))
+#   https://github.com/johanmeijer/grott/blob/master/documentatie/Growatt-Inverter-Modbus-RTU-Protocol-II-V1-24-English-new.pdf
+#   Kind: manufacturer-authored PDF, community-hosted (grott mirror; Growatt does not publish it publicly)
+#   Local copy: support/devicedocs/growatt-sph-3600tl-bl-up/Growatt-Inverter-Modbus-RTU-Protocol-II-V1.24-English.pdf
+#   Checked against the device file: verified — SPH storage family: base 0–124 input (37 Fac, 38
+#     Vac1, 40 Pac1 uint32, 93 Temp) + storage 1000–1124 (input 1009–1041 battery/SOC; holding
+#     1044/1070/1090)
+#   Notes: Growatt does not host the protocol PDF publicly; verbatim grott mirror. SPH storage
+#     config lives in the 1000-range holding (unlike the TL-XH 3000-range). Big-endian;
+#     FC03/FC04 read, FC06/FC16 write.
+
+# Where this device's registers come from; this file is applied to that import.
+source:
+  importer: modbus_local_gateway
+  file: "SPH-3600TL-BL_UP.yaml"
+
+# Translations (en/de): shared cross-device vocabulary in
+# support/devicedocs/translations.yaml is applied automatically; the translations:
+# block below adds this device's own strings (each matched by any of a unit's language
+# values). The integration resolves against Home Assistant's language at load, falling back
+# to English then the source string.
+translations:
+  - {de: Batterie, en: Battery}
+  - {de: Last, en: Load}
+  - {de: AC-Laden, en: AC Charge}
+  - {de: AC-Leistung zum Verbraucher, en: AC power to user}
+  - {de: Batterietemperatur, en: Battery temperature}
+  - {de: AC-Ladeleistung, en: Charge Power}
+  - {de: Lade-Stopp SoC (Batterie zuerst), en: Charge Stop SoC (Battery First)}
+  - {de: Entlade-Stopp SoC (Netz zuerst), en: Discharge Stop SoC (Grid First)}
+  - {de: Wechselrichterleistung zur lokalen Last, en: Inverter power to local load}
+  - {de: Wechselrichterleistung zur lokalen Last gesamt, en: Inverter power to local load total}
+  - {de: Wechselrichterstatus, en: Inverter Status}
+  - {de: Prioritätsmodus, en: Priority Mode}
+  - {de: System-Betriebsmodus, en: System Work Mode}
+  - {de: USV Ein/Aus, en: UPS On/Off}
+  - {de: USV-Ausgangsspannung, en: UPS Output Voltage}

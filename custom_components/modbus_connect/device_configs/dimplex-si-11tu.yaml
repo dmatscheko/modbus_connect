@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/dmatscheko/modbus_connect/main/docs/device_files.schema.json
-# Generated from support/devicedocs/dimplex-si-11tu/device.yaml (hand-maintained) —
-# do not edit here; edit support/devicedocs/dimplex-si-11tu/device.yaml and re-run:
+# Generated from custom_components/modbus_connect/device_configs/sources/dimplex-si-11tu/device.yaml (hand-maintained) -
+# do not edit here; edit custom_components/modbus_connect/device_configs/sources/dimplex-si-11tu/device.yaml and re-run:
 #   .venv/bin/python support/converter/convert_all.py --owned dimplex-si-11tu
 
 # Device metadata: manufacturer and model, plus optional read/poll tuning.

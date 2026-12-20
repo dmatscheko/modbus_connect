@@ -1,24 +1,15 @@
-"""Unit tests for the common augmentation library (support/converter/_common/augment.py).
+"""Unit tests for the common augmentation library (custom_components/modbus_connect/importers/augment.py).
 
 Covers every DSL verb and every ``where`` predicate, the canonical emitter (tag
 stripping, mask hex, block/inline choices), and an end-to-end round-trip through the
 integration schema."""
 
-import importlib.util
-from pathlib import Path
 
 import pytest
 import yaml
 
+from custom_components.modbus_connect.importers import augment as aug
 from custom_components.modbus_connect.schema import parse_device
-
-_aug_path = (
-    Path(__file__).resolve().parent.parent
-    / "support" / "converter" / "_common" / "augment.py"
-)
-_spec = importlib.util.spec_from_file_location("augment", _aug_path)
-aug = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(aug)
 
 
 def _ir():
@@ -298,12 +289,12 @@ def test_device_translations_override_shared_per_language():
     assert ir["translations"]["Auto"] == {"de": "Auto", "en": "Auto mode"}
 
 
-def test_ambiguous_translation_value_warns(capsys):
+def test_ambiguous_translation_value_warns(caplog):
     # the same value in two units with different text is ambiguous -> warn, keep first
     index = aug._translation_index(
         [{"de": "Kühlen", "en": "Cooling"}, {"en": "Cooling", "de": "Kühlung"}], "test "
     )
-    assert "ambiguous" in capsys.readouterr().err
+    assert "ambiguous" in caplog.text
     assert index["Cooling"] == {"de": "Kühlen", "en": "Cooling"}  # first wins
 
 
@@ -325,3 +316,16 @@ def test_load_shared_translations_is_a_list_matched_by_value():
     # one unit, found from either language value
     assert index["Sommer"] == index["Summer"] == {"de": "Sommer", "en": "Summer"}
     assert index["Energy & runtime"]["de"] == "Energie & Laufzeit"
+
+
+def test_translation_that_makes_two_names_equal_is_left_out():
+    ir = aug.intermediate({"manufacturer": "Acme", "model": "M"})
+    aug.add_entity(ir, "holding", "a", address=1, ha={"platform": "sensor", "name": "Baudrate"})
+    aug.add_entity(ir, "holding", "b", address=2, ha={"platform": "sensor", "name": "Baud Rate"})
+    aug.add_entity(ir, "holding", "c", address=3, ha={"platform": "sensor", "name": "Sommer"})
+    aug.resolve_translations(
+        ir, [{"de": "Baudrate", "en": "Baud Rate"}, {"de": "Sommer", "en": "Summer"}]
+    )
+    # 'Baudrate' would read 'Baud Rate' in English, like its neighbour: not translated
+    assert ir["translations"] == {"Sommer": {"de": "Sommer", "en": "Summer"}}
+    parse_device(yaml.safe_load(aug.emit(ir)), "x.yaml", language="en")

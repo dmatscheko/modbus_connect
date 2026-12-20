@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/dmatscheko/modbus_connect/main/docs/device_files.schema.json
-# Generated from support/devicedocs/pichler-lg150-lg250/device.yaml (hand-maintained) —
-# do not edit here; edit support/devicedocs/pichler-lg150-lg250/device.yaml and re-run:
+# Generated from custom_components/modbus_connect/device_configs/sources/pichler-lg150-lg250/device.yaml (hand-maintained) -
+# do not edit here; edit custom_components/modbus_connect/device_configs/sources/pichler-lg150-lg250/device.yaml and re-run:
 #   .venv/bin/python support/converter/convert_all.py --owned pichler-lg150-lg250
 
 # Device metadata: manufacturer and model, plus optional read/poll tuning.

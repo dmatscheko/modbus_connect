@@ -63,46 +63,66 @@ from .const import (
     STOPBITS_OPTIONS,
 )
 from .coordinator import resolve_scan_intervals
-from .loader import async_list_devices, async_load_device
-from .mbmap import BUNDLED_DIR, LIBRARY_URL, CatalogEntry, Conversion, one_line
-from .mbmap_library import (
+from .importers.base import BUNDLED_DIR, CatalogEntry, one_line
+from .importers.library import (
+    LIBRARIES,
+    Import,
     LibraryError,
-    async_fetch_conversion,
-    async_fetch_index,
+    async_build_local,
+    async_fetch_catalog,
+    async_fetch_import,
     async_save,
-    user_file_path,
+    local_slugs,
+    summary,
+    user_dir,
 )
+from .loader import async_list_devices, async_load_device
 from .models import DeviceDef, Span
 from .schema import DeviceSchemaError
 
-# The device picker's extra choice that opens the online mbmap library instead of
-# naming a file (no device file is called this: their names end in .yaml).
+# The device picker's extra choices that import a device instead of naming a
+# file (no device file is called like these: their names end in .yaml): one per
+# online source, and one for the user's own sources folders.
+LOCAL_CHOICE = "<own sources>"
+IMPORT_CHOICES = {"<mbmap library>": "mbmap", "<modbus_local_gateway>": "modbus_local_gateway"}
 MBMAP_CHOICE = "<mbmap library>"
-# Its label, in the languages the integration ships (the picker's choices are
-# data, not translation keys).
-_MBMAP_CHOICE_LABEL = {
-    "en": "More devices: import from the mbmap library (online) …",
-    "de": "Weitere Geräte: aus der mbmap-Bibliothek importieren (online) …",
+MLG_CHOICE = "<modbus_local_gateway>"
+# Their labels, in the languages the integration ships (the picker's choices
+# are data, not translation keys).
+_CHOICE_LABELS = {
+    MBMAP_CHOICE: {
+        "en": "More devices: import from the mbmap library (online) …",
+        "de": "Weitere Geräte: aus der mbmap-Bibliothek importieren (online) …",
+    },
+    MLG_CHOICE: {
+        "en": "More devices: import from modbus_local_gateway (online) …",
+        "de": "Weitere Geräte: aus modbus_local_gateway importieren (online) …",
+    },
+    LOCAL_CHOICE: {
+        "en": "Build a device file from your own sources folder …",
+        "de": "Gerätedatei aus eigenem sources-Ordner erzeugen …",
+    },
 }
 # How many converter notes the import summary shows before it points to the file.
 _MAX_SUMMARY_NOTES = 8
 # Every ASCII punctuation character: Markdown lets each be escaped with a
 # backslash, and escaping all of them leaves no markup, HTML or automatic link
-# (www.…, a@b) in text that comes from a map.
+# (www.…, a@b) in text that comes from an import.
 _MARKDOWN = re.compile(r"[!-/:-@\[-`{-~]")
 
-CONF_MBMAP_VENDOR = "vendor"
-CONF_MBMAP_MAP = "map"
-CONF_MBMAP_GROUPS = "groups"
+CONF_IMPORT_VENDOR = "vendor"
+CONF_IMPORT_FILE = "file"
+CONF_IMPORT_SLUG = "slug"
+CONF_IMPORT_GROUPS = "groups"
 
 
 def _device_schema(
     devices: dict[str, tuple[str, str]],
     defaults: dict[str, Any] | None = None,
-    library_label: str | None = None,
+    extra: dict[str, str] | None = None,
 ) -> vol.Schema:
-    """The device picker. With ``library_label`` it ends in the choice that opens
-    the online mbmap library (setup only, not reconfigure)."""
+    """The device picker. ``extra`` choices (value -> label) follow the device
+    files: the imports (setup only, not reconfigure)."""
     defaults = defaults or {}
     choices = {
         name: f"{manufacturer} {model}".strip()
@@ -110,8 +130,7 @@ def _device_schema(
             devices.items(), key=lambda kv: (kv[1][0], kv[1][1])
         )
     }
-    if library_label is not None:
-        choices[MBMAP_CHOICE] = library_label
+    choices.update(extra or {})
     default_file = defaults.get(CONF_FILENAME)
     return vol.Schema(
         {
@@ -290,12 +309,13 @@ class ModbusConnectConfigFlow(ConfigFlow, domain=DOMAIN):
         self._device: DeviceDef | None = None
         self._devices: dict[str, tuple[str, str]] | None = None
         self._load_errors: dict[str, str] = {}
-        # The mbmap library import (setup only): its index, the chosen vendor and
-        # map, and that map's conversion until it is saved.
+        # An import (setup only): the source, its list, the chosen vendor, and
+        # the import itself until it is saved.
+        self._import_key: str = ""
         self._catalog: list[CatalogEntry] | None = None
-        self._mbmap_vendor: str = ""
-        self._mbmap_entry: CatalogEntry | None = None
-        self._conversion: Conversion | None = None
+        self._import_vendor: str = ""
+        self._import_entry: CatalogEntry | None = None
+        self._import: Import | None = None
         self._map_connection: dict[str, Any] = {}
 
     async def _list_devices(self) -> dict[str, tuple[str, str]]:
@@ -448,14 +468,22 @@ class ModbusConnectConfigFlow(ConfigFlow, domain=DOMAIN):
             return self.async_abort(reason="no_device_files")
 
         errors: dict[str, str] = {}
-        if user_input is not None and user_input[CONF_FILENAME] == MBMAP_CHOICE:
+        choice = user_input[CONF_FILENAME] if user_input is not None else None
+        if choice in IMPORT_CHOICES or choice == LOCAL_CHOICE:
+            assert user_input is not None
             self._name = (user_input.get(CONF_NAME) or "").strip()
+            if choice == LOCAL_CHOICE:
+                return await self.async_step_import_local()
+            self._import_key = IMPORT_CHOICES[choice]
             try:
-                self._catalog = await async_fetch_index(self.hass)
+                self._catalog = await async_fetch_catalog(self.hass, self._import_key)
             except LibraryError as err:
                 errors["base"] = err.key
             else:
-                return await self.async_step_mbmap_vendor()
+                if any(entry.vendor for entry in self._catalog):
+                    return await self.async_step_import_vendor()
+                self._import_vendor = ""
+                return await self.async_step_import_file()
         elif user_input is not None:
             error = await self._store_device_choice(user_input)
             if error is None:
@@ -463,46 +491,53 @@ class ModbusConnectConfigFlow(ConfigFlow, domain=DOMAIN):
             errors["base"] = error
 
         language = self.hass.config.language.split("-")[0].lower()
+        # Building from own sources is offered only to someone who has such a folder.
+        own = await self.hass.async_add_executor_job(local_slugs, self.hass)
+        extra = {
+            value: labels.get(language, labels["en"])
+            for value, labels in _CHOICE_LABELS.items()
+            if value != LOCAL_CHOICE or own
+        }
         return self.async_show_form(
             step_id="user",
-            data_schema=_device_schema(
-                devices,
-                user_input,
-                _MBMAP_CHOICE_LABEL.get(language, _MBMAP_CHOICE_LABEL["en"]),
-            ),
+            data_schema=_device_schema(devices, user_input, extra),
             description_placeholders={"failed": self._failed_note},
             errors=errors,
         )
 
-    # --- import from the online mbmap library ---------------------------------
+    # --- imports: online sources and the user's own sources folders ------------
 
     @staticmethod
     def _plain(text: str) -> str:
-        """Text of a map or of the library's index for a dialog description,
-        which the frontend renders as Markdown: on one line, nothing in it
-        taken as markup (no link, image, emphasis or HTML)."""
+        """Text of an import for a dialog description, which the frontend
+        renders as Markdown: on one line, nothing in it taken as markup (no
+        link, image, emphasis or HTML)."""
         return _MARKDOWN.sub(r"\\\g<0>", one_line(text))
 
-    async def async_step_mbmap_vendor(
+    def _source_placeholders(self) -> dict[str, str]:
+        importer = LIBRARIES[self._import_key].importer
+        return {"source": importer.title, "url": importer.url}
+
+    async def async_step_import_vendor(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Pick the manufacturer: the library holds too many maps for one list."""
+        """Pick the manufacturer: a source may hold too many files for one list."""
         assert self._catalog is not None
         counts: dict[str, int] = {}
         for entry in self._catalog:
             counts[entry.vendor] = counts.get(entry.vendor, 0) + 1
-        if user_input is not None and user_input[CONF_MBMAP_VENDOR] in counts:
-            self._mbmap_vendor = user_input[CONF_MBMAP_VENDOR]
-            return await self.async_step_mbmap_model()
+        if user_input is not None and user_input[CONF_IMPORT_VENDOR] in counts:
+            self._import_vendor = user_input[CONF_IMPORT_VENDOR]
+            return await self.async_step_import_file()
         options = [
             SelectOptionDict(value=vendor, label=f"{vendor} ({count})")
             for vendor, count in counts.items()
         ]
         return self.async_show_form(
-            step_id="mbmap_vendor",
+            step_id="import_vendor",
             data_schema=vol.Schema(
                 {
-                    vol.Required(CONF_MBMAP_VENDOR): SelectSelector(
+                    vol.Required(CONF_IMPORT_VENDOR): SelectSelector(
                         SelectSelectorConfig(
                             options=options, mode=SelectSelectorMode.DROPDOWN, sort=False
                         )
@@ -510,79 +545,121 @@ class ModbusConnectConfigFlow(ConfigFlow, domain=DOMAIN):
                 }
             ),
             description_placeholders={
-                "maps": str(len(self._catalog)),
+                "files": str(len(self._catalog)),
                 "vendors": str(len(counts)),
-                "url": LIBRARY_URL,
+                **self._source_placeholders(),
             },
         )
 
-    async def async_step_mbmap_model(
+    async def async_step_import_file(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Pick the model, then download and convert its map."""
+        """Pick the model, then download and convert its file."""
         assert self._catalog is not None
-        entries = {e.path: e for e in self._catalog if e.vendor == self._mbmap_vendor}
+        entries = {e.path: e for e in self._catalog if e.vendor == self._import_vendor}
         errors: dict[str, str] = {}
-        if user_input is not None and user_input[CONF_MBMAP_MAP] in entries:
-            entry = entries[user_input[CONF_MBMAP_MAP]]
+        if user_input is not None and user_input[CONF_IMPORT_FILE] in entries:
+            entry = entries[user_input[CONF_IMPORT_FILE]]
             try:
-                self._conversion = await async_fetch_conversion(self.hass, entry)
+                self._import = await async_fetch_import(self.hass, self._import_key, entry)
             except LibraryError as err:
                 errors["base"] = err.key
             else:
-                self._mbmap_entry = entry
-                return await self.async_step_mbmap_import()
+                self._import_entry = entry
+                return await self.async_step_import_save()
         options = [
             SelectOptionDict(
                 value=entry.path,
-                label=f"{entry.model} · {entry.registers} registers · {entry.status}",
+                label=" · ".join(
+                    part
+                    for part in (
+                        entry.model,
+                        f"{entry.registers} registers" if entry.registers else "",
+                        entry.status,
+                    )
+                    if part
+                ),
             )
             for entry in entries.values()
         ]
         return self.async_show_form(
-            step_id="mbmap_model",
+            step_id="import_file",
             data_schema=vol.Schema(
                 {
-                    vol.Required(CONF_MBMAP_MAP): SelectSelector(
+                    vol.Required(CONF_IMPORT_FILE): SelectSelector(
                         SelectSelectorConfig(
                             options=options, mode=SelectSelectorMode.DROPDOWN, sort=False
                         )
                     )
                 }
             ),
-            description_placeholders={"vendor": self._plain(self._mbmap_vendor or "")},
+            description_placeholders={
+                "vendor": self._plain(self._import_vendor) or "—",
+                "files": str(len(entries)),
+                **self._source_placeholders(),
+            },
             errors=errors,
         )
 
-    async def async_step_mbmap_import(
+    async def async_step_import_local(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Show what the map became and where it is saved; then save it as a
-        device file of the user and go on with it like with any other file."""
-        assert self._conversion is not None and self._mbmap_entry is not None
-        conversion, entry = self._conversion, self._mbmap_entry
-        path = user_file_path(self.hass, conversion.filename)
+        """Pick one of the user's own sources folders and build its device file."""
+        slugs = await self.hass.async_add_executor_job(local_slugs, self.hass)
         errors: dict[str, str] = {}
-        if user_input is not None:
+        if user_input is not None and user_input[CONF_IMPORT_SLUG] in slugs:
             try:
-                await async_save(
-                    self.hass, conversion, entry, user_input.get(CONF_MBMAP_GROUPS, [])
-                )
+                self._import = await async_build_local(self.hass, user_input[CONF_IMPORT_SLUG])
             except LibraryError as err:
                 errors["base"] = err.key
             else:
-                self._map_connection = _map_connection(conversion.connection)
+                self._import_key, self._import_entry = "local", None
+                return await self.async_step_import_save()
+        return self.async_show_form(
+            step_id="import_local",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(CONF_IMPORT_SLUG): SelectSelector(
+                        SelectSelectorConfig(
+                            options=slugs, mode=SelectSelectorMode.DROPDOWN, sort=False
+                        )
+                    )
+                }
+            ),
+            description_placeholders={
+                "folder": str(user_dir(self.hass) / "sources"),
+            },
+            errors=errors,
+        )
+
+    async def async_step_import_save(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Show what the import became and where it is saved; then save it as a
+        device file of the user and go on with it like with any other file."""
+        assert self._import is not None
+        pending = self._import
+        conversion, built, path = pending.conversion, pending.built, pending.path
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            try:
+                await async_save(self.hass, pending, user_input.get(CONF_IMPORT_GROUPS, []))
+            except LibraryError as err:
+                errors["base"] = err.key
+            else:
+                self._map_connection = _map_connection(conversion.connection if conversion else {})
                 error = await self._store_device_choice(
-                    {CONF_FILENAME: conversion.filename, CONF_NAME: self._name}
+                    {CONF_FILENAME: pending.filename, CONF_NAME: self._name}
                 )
                 if error is None:
                     return await self.async_step_connection_type()
                 errors["base"] = error  # pragma: no cover - the file was validated
 
         fields: dict[Any, Any] = {}
-        if conversion.groups:
+        # A file with rules of its own (an augment.yaml) brings its groups along.
+        if conversion is not None and conversion.groups and not built.augmented:
             fields[
-                vol.Optional(CONF_MBMAP_GROUPS, default=list(conversion.default_groups))
+                vol.Optional(CONF_IMPORT_GROUPS, default=list(conversion.default_groups))
             ] = SelectSelector(
                 SelectSelectorConfig(
                     options=[
@@ -594,20 +671,32 @@ class ModbusConnectConfigFlow(ConfigFlow, domain=DOMAIN):
                     sort=False,
                 )
             )
-        notes = conversion.notes[:_MAX_SUMMARY_NOTES]
-        if len(conversion.notes) > len(notes):
+        figures = summary(pending)
+        notes = figures["notes"][:_MAX_SUMMARY_NOTES]
+        if len(figures["notes"]) > len(notes):
             notes.append("…")
+        device = built.ir.get("device") or {}
+        if pending.key == "local":
+            origin = f"sources/{pending.source}/"
+        else:
+            origin = f"{LIBRARIES[pending.key].importer.title}: {pending.source}"
+        rules = "—"
+        if built.augmented and built.slug:
+            rules = f"sources/{built.slug}/augment.yaml"
         exists = await self.hass.async_add_executor_job(path.exists)
+        entry = self._import_entry
         return self.async_show_form(
-            step_id="mbmap_import",
+            step_id="import_save",
             data_schema=vol.Schema(fields),
             description_placeholders={
-                "device": self._plain(f"{conversion.manufacturer} {conversion.model}"),
-                "status": self._plain(entry.status),
-                "registers": str(conversion.registers),
-                "entities": str(conversion.entities),
-                "skipped": str(conversion.skipped),
-                "platforms": ", ".join(f"{n} {p}" for p, n in conversion.platforms.items()),
+                "device": self._plain(f"{device.get('manufacturer', '')} {device.get('model', '')}"),
+                "origin": self._plain(origin),
+                "status": self._plain(entry.status) if entry and entry.status else "—",
+                "rules": self._plain(rules),
+                "registers": str(figures["registers"]),
+                "entities": str(figures["entities"]),
+                "skipped": str(figures["skipped"]),
+                "platforms": ", ".join(f"{n} {p}" for p, n in figures["platforms"].items()),
                 "notes": "".join(f"\n- {self._plain(note)}" for note in notes) or "\n- —",
                 "path": str(path),
                 "backup": f"{path.name}.bak" if exists else "—",

@@ -1,0 +1,38 @@
+# Augmentation policy for MOD-10KTL3-XH. Pure modbus_local_gateway conversion — no grouping/patches.
+# Add an `ops:` list (and optional `device:` block) here to group or tune entities.
+
+# Primary source: Growatt Inverter Modbus RTU Protocol (a.k.a. Protocol II) (V1.24 (first release 2020-04-28))
+#   https://github.com/johanmeijer/grott/blob/master/documentatie/Growatt-Inverter-Modbus-RTU-Protocol-II-V1-24-English-new.pdf
+#   Kind: manufacturer-authored PDF, community-hosted (grott mirror; Growatt does not publish it publicly)
+#   Local copy: support/devicedocs/growatt-mod-10ktl3-xh/Growatt-Inverter-Modbus-RTU-Protocol-II-V1.24-English.pdf
+#   Checked against the device file: verified — explicitly named ‘MOD TL3-XH’ in the doc (03:
+#     0–124, 3000–3124; 04: 3000–3124, 3125–3249); three-phase hybrid + storage 3125–3249
+#   Notes: Growatt does not host the protocol PDF publicly; verbatim grott mirror. Best explicit
+#     model-name match in the document. Big-endian; FC03/FC04 read, FC06/FC16 write.
+
+# Where this device's registers come from; this file is applied to that import.
+source:
+  importer: modbus_local_gateway
+  file: "MOD-10KTL3-XH.yaml"
+
+# ops: correct a few malformed source labels (typos / stray characters) before
+# translation, via `set` on the affected register.
+ops:
+# fix: 'cLocalAnti BackflowDerate' -> 'cLocalAntiBackflowDerate' (Stray space inside the derating-code token; sibling tokens have no space)
+- set:
+    map:
+      14: cLocalAntiBackflowDerate
+  where:
+    key: DeratingMode
+# fix: 'PV1Energy today' -> 'PV1 Energy today'
+- set:
+    ha:
+      name: PV1 Energy today
+  where:
+    key: Epv1_today
+# fix: 'PV2Energy today' -> 'PV2 Energy today'
+- set:
+    ha:
+      name: PV2 Energy today
+  where:
+    key: Epv2_today

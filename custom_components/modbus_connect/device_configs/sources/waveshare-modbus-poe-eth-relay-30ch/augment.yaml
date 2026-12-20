@@ -1,0 +1,17 @@
+# Augmentation policy for Waveshare_30_POE. Pure modbus_local_gateway conversion — no grouping/patches.
+# Add an `ops:` list (and optional `device:` block) here to group or tune entities.
+
+# Primary source: Waveshare Wiki — Modbus POE ETH Relay (30CH) (living wiki page (retrieved 2026-07-11))
+#   https://www.waveshare.com/wiki/Modbus_POE_ETH_Relay_30CH
+#   Kind: official-manufacturer (Waveshare product wiki)
+#   Local copy: support/devicedocs/waveshare-modbus-poe-eth-relay-30ch/wiki.html
+#   Checked against the device file: verified — relays = coils 0x0000–0x001D (FC01 read / FC05
+#     write; 0xFF00 on, 0x0000 off, 0x5500 toggle); software version = holding 0x8000 (÷100)
+#   Notes: The full Modbus protocol is documented inline on the wiki (no separate PDF is
+#     published). Also documents flash on/off (interval = data × 100 ms) and the all-relays
+#     register 0x00FF.
+
+# Where this device's registers come from; this file is applied to that import.
+source:
+  importer: modbus_local_gateway
+  file: "Waveshare_30_POE.yaml"

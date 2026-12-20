@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/dmatscheko/modbus_connect/main/docs/device_files.schema.json
-# Generated from support/devicedocs/anhui-qdf70b-pressure-sensor/device.yaml (hand-maintained) —
-# do not edit here; edit support/devicedocs/anhui-qdf70b-pressure-sensor/device.yaml and re-run:
+# Generated from custom_components/modbus_connect/device_configs/sources/anhui-qdf70b-pressure-sensor/device.yaml (hand-maintained) -
+# do not edit here; edit custom_components/modbus_connect/device_configs/sources/anhui-qdf70b-pressure-sensor/device.yaml and re-run:
 #   .venv/bin/python support/converter/convert_all.py --owned anhui-qdf70b-pressure-sensor
 
 # Device metadata: manufacturer and model, plus optional read/poll tuning.

@@ -1,26 +1,33 @@
 """Golden tests: old-format YAML through the converter and the new schema."""
 
 import importlib.util
+import sys
 from pathlib import Path
 
 import pytest
 import yaml
 
+from custom_components.modbus_connect.importers import augment
+from custom_components.modbus_connect.importers import modbus_local_gateway as _mlg
 from custom_components.modbus_connect.schema import parse_device
 
-# The converter is a standalone script with a hyphenated filename (named after the source
-# format it converts), so it is loaded by path rather than imported as a module.
-_convert_path = (
+# The command line is a standalone script with a hyphenated filename (named after the
+# source format it converts), so it is loaded by path rather than imported as a module.
+_cli_path = (
     Path(__file__).resolve().parent.parent
     / "support" / "converter" / "modbus_local_gateway" / "modbus_local_gateway-convert.py"
 )
-_spec = importlib.util.spec_from_file_location("mlg_convert", _convert_path)
-_mlg = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(_mlg)
+_spec = importlib.util.spec_from_file_location("mlg_convert", _cli_path)
+_cli = importlib.util.module_from_spec(_spec)
+sys.modules[_spec.name] = _cli
+_spec.loader.exec_module(_cli)
 convert_device = _mlg.convert_device
-to_intermediate = _mlg.to_intermediate
-augment = _mlg.augment
 SECTION_COMMENTS = augment.SECTION_COMMENTS
+
+
+def to_intermediate(doc):
+    return augment.intermediate_from_device_file(doc, source="mlg")
+
 
 OLD = {
     "device": {"manufacturer": "Acme", "model": "X1", "max_register_read": 32},
@@ -371,28 +378,79 @@ def _write_old(tmp_path: Path, name: str) -> Path:
     return path
 
 
-def test_unmapped_file_converts_as_is(tmp_path):
-    """A file outside device_folders.json — a user's own old-format file — is
-    converted under its own name, without policy, into a valid device file."""
+def test_unmapped_file_converts_as_is(tmp_path, capsys):
+    """A file no sources folder claims - a user's own old-format file - is
+    converted under the importer's name for it, without rules, into a valid
+    device file that says it is untested."""
     source = _write_old(tmp_path, "My_Meter.yaml")
     out = tmp_path / "out"
-    assert _mlg.convert_file(source, out) == 13
-    dev = parse_device(yaml.safe_load((out / "My_Meter.yaml").read_text()), "My_Meter.yaml")
-    assert len(dev.entities) == 13
+    assert _cli.main([str(source), "-o", str(out)]) == 0
+    text = (out / "mlg-my-meter.yaml").read_text(encoding="utf-8")
+    dev = parse_device(yaml.safe_load(text), "mlg-my-meter.yaml")
+    assert len(dev.entities) == 13 and dev.untested
+    assert "# Imported from modbus_local_gateway" in text
+    assert "#   My_Meter.yaml." in text
+    assert "# Do NOT move it into custom_components/modbus_connect/device_configs/" in text
+    assert "My_Meter.yaml: 13 entities, 0 registers left out" in capsys.readouterr().out
 
 
-def test_unmapped_file_never_lands_in_the_bundled_directory(tmp_path, capsys):
+def test_output_never_lands_in_the_bundled_directory(tmp_path):
     source = _write_old(tmp_path, "My_Meter.yaml")
-    assert _mlg.convert_file(source, augment.BUNDLED_DIR) == 0
-    assert not (augment.BUNDLED_DIR / "My_Meter.yaml").exists()
-    assert "not a bundled device" in capsys.readouterr().err
+    with pytest.raises(SystemExit):
+        _cli.main([str(source), "-o", str(augment.BUNDLED_DIR)])
+    assert not (augment.BUNDLED_DIR / "mlg-my-meter.yaml").exists()
 
 
-def test_imported_bundled_device_is_marked_untested():
-    """A bundled import declares itself untested, right after the model."""
-    ir = to_intermediate(convert_device(OLD, "old.yaml"))
-    _mlg._mark_untested(ir)
-    assert list(ir["device"])[:3] == ["manufacturer", "model", "untested"]
-    assert ir["device"]["untested"] is True
-    parse_device(yaml.safe_load(augment.emit(ir)), "old.yaml")  # still a valid file
+def test_conversion_reports_what_it_changed_and_left_out():
+    old = {
+        "device": {"manufacturer": "Acme", "model": "X1"},
+        "read_write_word": {
+            "nolimits": {"address": 1, "control": "number"},
+            "odd": {"address": 2, "bogus": 1},
+        },
+    }
+    conversion = _mlg.convert(old, "Acme_X1.yaml")
+    assert conversion.filename == "mlg-acme-x1.yaml"
+    assert (conversion.entities, conversion.registers, conversion.skipped) == (1, 2, 1)
+    assert conversion.platforms == {"sensor": 1}
+    problems = {p.register: p for p in conversion.problems}
+    assert problems["nolimits"].skipped and "never created" in problems["nolimits"].reason
+    assert not problems["odd"].skipped and "unknown keys" in problems["odd"].reason
+    # an import is untested, said right after the model
+    assert list(conversion.data["device"])[:3] == ["manufacturer", "model", "untested"]
 
+
+def test_not_an_old_format_file():
+    for doc in ([1], {"device": {}}, {"device": {}, "read_only_word": {"x": 1}}):
+        with pytest.raises(_mlg.ConvertError):
+            _mlg.convert(doc, "x.yaml")
+    with pytest.raises(_mlg.ConvertError):
+        _mlg.parse(b"a: [")
+
+
+def test_check_lists_what_does_not_convert(tmp_path, capsys):
+    _write_old(tmp_path, "Good.yaml")
+    (tmp_path / "Bad.yaml").write_text("device: {}\n", encoding="utf-8")
+    (tmp_path / "Lossy.yaml").write_text(yaml.safe_dump({
+        "device": {"manufacturer": "A", "model": "B"},
+        "read_write_word": {"ok": {"address": 1}, "n": {"address": 2, "control": "number"}},
+    }), encoding="utf-8")
+    assert _cli.main(["--check", str(tmp_path)]) == 1
+    out = capsys.readouterr().out
+    assert "3 files, 1 could not be converted." in out
+    assert "- Bad.yaml: ConvertError: no old-format sections found" in out
+    assert "Lossy.yaml:\n  left out  -                 n: number without" in out
+
+
+def test_bundled_sources_name_their_upstream_file():
+    """Every imported bundled device says in its augment.yaml which upstream
+    file it comes from; an owned device (device.yaml) is never an import target."""
+    sources = augment.Sources()
+    imports = sources.imports("modbus_local_gateway")
+    assert imports["SDM630.yaml"] == "eastron-sdm630"
+    assert imports["Fröling_BWP300PV.yaml"] == "froeling-bwp300-pv"
+    owned = set(sources.owned_slugs())
+    assert owned and not owned & set(imports.values())
+    assert set(imports.values()) | owned == set(sources.slugs())
+    bundled = {p.stem for p in augment.BUNDLED_DIR.glob("*.yaml")}
+    assert bundled == set(sources.slugs())

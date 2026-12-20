@@ -1,0 +1,2159 @@
+# Hand-maintained source of truth for the pichler-lg350-lg450 device.
+# Edit this file directly; support/converter/convert_all.py runs it through the
+# augment library to regenerate
+# custom_components/modbus_connect/device_configs/pichler-lg350-lg450.yaml.
+#
+# Primary source: Pichler / LS-Control — Modbus register list (controller ES2020, LG350/450/740/1000) (v2.0.0)
+#   https://www.pichlerluft.at/unterlagen.html?file=files/content/downloads/LOGIN/LG%20350_LG%20450_LG%20740_LG%201000%20SK/LIST_Modbus_ES2020_FW_LG350_LG450_LG740_LG1000_v2.0.0.xlsx
+#   Kind: official-manufacturer (pichlerluft.at)
+#   Local copy: support/devicedocs/pichler-lg350-lg450/LIST_Modbus_ES2020_FW_LG350_LG450_LG740_LG1000_v2.0.0.xlsx
+#   Checked against the device file: verified — Setpoints = holding (FC03/FC06, base 1),
+#     Datapoints = input (FC04); device-file addresses & enums match (e.g. addr 7 Regelung
+#     1=Abluft)
+#   Notes: Same LS-Control workbook family (controller ES2020; also covers LG740 / LG1000).
+#     Holding = FC03 read / FC06 write; XLS address column is 1-based.
+
+# Device metadata: manufacturer and model, plus optional read/poll tuning.
+device:
+  manufacturer: Pichler
+  model: Lüftungsgerät LG 350 - LG 450
+  max_register_read: 100
+  prefix: Pichler LG
+  modbus_id: 20
+  max_read_gap: 64
+  # basic is always on; standard is the everyday set (on by default); advanced and
+  # the subsystem groups are opt-in. Every entity also carries a functional group.
+  default_groups: [basic, standard]
+  group_labels:
+    standard: Standard
+    advanced: Advanced
+    ventilation: Ventilation & airflow
+    fan_control: Fans
+    temperatures: Air temperatures
+    heat_exchanger: "Heat exchanger / bypass"
+    preheater: "Pre/post-heater"
+    heating_cooling: Heating & cooling
+    faults: Faults & alerts
+    filter: Filter
+    co2_control: CO2 control
+    humidity_control: Humidity control
+    external_sensors: External sensors
+    summer_night_cooling: Summer-night cooling
+    modbus_config: Modbus & comms
+    firmware: "Firmware / model"
+    system: System & maintenance
+
+# Holding registers: 16-bit words, read/write (Modbus FC03 read, FC06/FC16 write).
+holding:
+  summer_winter_mode_select:
+    address: 1
+    groups: [basic, ventilation]
+    map:
+      1: Sommer
+      2: Winter
+    ha:
+      platform: select
+      name: Betriebsmodus Sommer/Winter
+      icon: "mdi:weather-sunny"
+  ventilation_level_select:
+    address: 2
+    groups: [basic, ventilation]
+    map:
+      0: Standby
+      1: Stufe 1
+      2: Stufe 2
+      3: Stufe 3
+      4: Grundlüftung
+    ha:
+      platform: select
+      name: Lüftungsstufe
+      icon: "mdi:stairs"
+  ventilation_level_raw:
+    address: 2
+    groups: [basic]
+    internal: true
+  ghx_setpoint_summer:
+    address: 3
+    multiplier: 0.1
+    offset: -100
+    groups: [advanced, heat_exchanger]
+    ha:
+      platform: number
+      name: EWT Sommer Umschaltpunkt
+      min: -100
+      max: 100
+      step: 0.1
+      unit_of_measurement: "°C"
+      device_class: temperature
+      icon: "mdi:thermometer"
+      entity_category: config
+  ghx_setpoint_winter:
+    address: 4
+    multiplier: 0.1
+    offset: -100
+    groups: [advanced, heat_exchanger]
+    ha:
+      platform: number
+      name: EWT Winter Umschaltpunkt
+      min: -100
+      max: 100
+      step: 0.1
+      unit_of_measurement: "°C"
+      device_class: temperature
+      icon: "mdi:thermometer"
+      entity_category: config
+  temperature_control_mode_select:
+    address: 7
+    groups: [standard, temperatures]
+    map:
+      1: Abluft
+      2: Zuluft
+      3: Raum
+    ha:
+      platform: select
+      name: Temperaturregelungsart
+      icon: "mdi:thermometer-lines"
+      entity_category: config
+  airflow_level_1:
+    address: 9
+    groups: [advanced, ventilation]
+    ha:
+      platform: number
+      name: Luftstrom Lüftungsstufe 1
+      min: 0
+      max: 500
+      step: 5
+      mode: slider
+      unit_of_measurement: m³/h
+      device_class: volume_flow_rate
+      icon: "mdi:fan-speed-1"
+      entity_category: config
+  airflow_level_2:
+    address: 10
+    groups: [advanced, ventilation]
+    ha:
+      platform: number
+      name: Luftstrom Lüftungsstufe 2
+      min: 0
+      max: 500
+      step: 5
+      mode: slider
+      unit_of_measurement: m³/h
+      device_class: volume_flow_rate
+      icon: "mdi:fan-speed-2"
+      entity_category: config
+  airflow_level_3:
+    address: 11
+    groups: [advanced, ventilation]
+    ha:
+      platform: number
+      name: Luftstrom Lüftungsstufe 3
+      min: 0
+      max: 500
+      step: 5
+      mode: slider
+      unit_of_measurement: m³/h
+      device_class: volume_flow_rate
+      icon: "mdi:fan-speed-3"
+      entity_category: config
+  airflow_basic:
+    address: 12
+    groups: [advanced, ventilation]
+    ha:
+      platform: number
+      name: Luftstrom Grundlüftung
+      min: 0
+      max: 500
+      step: 5
+      mode: slider
+      unit_of_measurement: m³/h
+      device_class: volume_flow_rate
+      icon: "mdi:fan"
+      entity_category: config
+  preheater_relay_threshold:
+    address: 13
+    multiplier: 0.1
+    offset: -100
+    groups: [advanced, preheater]
+    ha:
+      platform: number
+      name: Vorheizregister Relais Schwellwert
+      min: -100
+      max: 100
+      step: 0.1
+      unit_of_measurement: "°C"
+      device_class: temperature
+      icon: "mdi:thermometer"
+      entity_category: config
+  supply_temp_setpoint:
+    address: 22
+    multiplier: 0.1
+    offset: -100
+    groups: [standard, temperatures]
+    ha:
+      platform: number
+      name: Soll Zulufttemperatur
+      min: -100
+      max: 100
+      step: 0.1
+      unit_of_measurement: "°C"
+      device_class: temperature
+      icon: "mdi:thermometer"
+      entity_category: config
+  room_temp_setpoint:
+    address: 23
+    multiplier: 0.1
+    offset: -100
+    groups: [standard, temperatures]
+    ha:
+      platform: number
+      name: Soll Raumlufttemperatur
+      min: -100
+      max: 100
+      step: 0.1
+      unit_of_measurement: "°C"
+      device_class: temperature
+      icon: "mdi:thermometer"
+      entity_category: config
+  extract_temp_setpoint:
+    address: 24
+    multiplier: 0.1
+    offset: -100
+    groups: [standard, temperatures]
+    ha:
+      platform: number
+      name: Soll Ablufttemperatur
+      min: -100
+      max: 100
+      step: 0.1
+      unit_of_measurement: "°C"
+      device_class: temperature
+      icon: "mdi:thermometer"
+      entity_category: config
+  ext_e2_level_3_stop_time:
+    address: 31
+    groups: [advanced, external_sensors]
+    ha:
+      platform: number
+      name: Lüftungsstufe 3 Nachlaufzeit (External Din2)
+      min: 0
+      max: 1000
+      unit_of_measurement: min
+      icon: "mdi:fan-clock"
+      entity_category: config
+  filter_tauschintervall_stunden_number:
+    address: 29
+    groups: [advanced, filter]
+    ha:
+      platform: number
+      name: Tauschintervall Filter
+      min: 0
+      max: 65000
+      unit_of_measurement: h
+      icon: "mdi:air-filter"
+      entity_category: config
+  room_temp_sensor_source:
+    address: 32
+    groups: [advanced, temperatures]
+    map:
+      1: T8 extern
+      2: TouchDisplay
+    ha:
+      platform: select
+      name: Raumtemperaturfühler Quelle
+      icon: "mdi:thermometer"
+      entity_category: config
+  filter_reset_button:
+    address: 33
+    write_value: 1
+    groups: [standard, filter]
+    ha:
+      platform: button
+      name: Filter zurücksetzen
+      icon: "mdi:timer-refresh-outline"
+      entity_category: config
+  filter_snooze_button:
+    address: 33
+    write_value: 2
+    groups: [standard, filter]
+    ha:
+      platform: button
+      name: Filter später erinnern
+      icon: "mdi:alarm-snooze"
+      entity_category: config
+  ventilation_level_config:
+    address: 34
+    groups: [advanced, ventilation]
+    map:
+      0: Standby
+      1: Grundlüftung
+    ha:
+      platform: select
+      name: Konfiguration Lüftungsstufe
+      icon: "mdi:fan"
+      entity_category: config
+  panel_error_output:
+    address: 35
+    groups: [advanced, faults]
+    map:
+      0: Nein
+      1: Ja
+    ha:
+      platform: select
+      name: Bedieneinheit Fehlerausgabe
+      icon: "mdi:alert-circle"
+      entity_category: config
+  co2_control_select:
+    address: 39
+    groups: [standard, co2_control]
+    map:
+      0: Aus
+      1: Ein
+    ha:
+      platform: select
+      name: CO2 Regelung
+      icon: "mdi:molecule-co2"
+      entity_category: config
+  co2_setpoint:
+    address: 40
+    groups: [advanced, co2_control]
+    ha:
+      platform: number
+      name: CO2 Sollwert
+      min: 0
+      max: 2000
+      unit_of_measurement: ppm
+      device_class: carbon_dioxide
+      icon: "mdi:molecule-co2"
+      entity_category: config
+  humidity_control_select:
+    address: 44
+    groups: [standard, humidity_control]
+    map:
+      0: Aus
+      1: Ein
+    ha:
+      platform: select
+      name: Feuchte Regelung
+      icon: "mdi:water-percent"
+      entity_category: config
+  humidity_setpoint:
+    address: 45
+    groups: [advanced, humidity_control]
+    ha:
+      platform: number
+      name: Luftfeuchte Sollwert
+      min: 0
+      max: 100
+      unit_of_measurement: "%"
+      device_class: humidity
+      icon: "mdi:water-percent"
+      entity_category: config
+  humidity_level_3_max_time:
+    address: 46
+    groups: [advanced, humidity_control]
+    ha:
+      platform: number
+      name: Feuchte Regelung LS3 maximale Zeit
+      min: 0
+      max: 10000
+      unit_of_measurement: min
+      icon: "mdi:fan-clock"
+      entity_category: config
+  dst_mode:
+    address: 48
+    groups: [advanced, firmware]
+    map:
+      0: Aus
+      1: Automatisch
+    ha:
+      platform: select
+      name: Sommer/Winter Zeitumstellung
+      icon: "mdi:calendar-clock"
+      entity_category: config
+  bypass_damper_select:
+    address: 49
+    groups: [standard, heat_exchanger]
+    map:
+      0: Regelung arbeiten lassen
+      1: Bypass geschlossen
+      2: Bypass offen
+    ha:
+      platform: select
+      name: Bypassklappe Stellung
+      icon: "mdi:valve"
+      entity_category: config
+  supply_temp_setpoint_low:
+    address: 56
+    multiplier: 0.1
+    offset: -100
+    groups: [advanced, temperatures]
+    ha:
+      platform: number
+      name: Soll Zulufttemperatur (Abgesenkt)
+      min: -100
+      max: 100
+      step: 0.1
+      unit_of_measurement: "°C"
+      device_class: temperature
+      icon: "mdi:thermometer"
+      entity_category: config
+  room_temp_setpoint_low:
+    address: 57
+    multiplier: 0.1
+    offset: -100
+    groups: [advanced, temperatures]
+    ha:
+      platform: number
+      name: Soll Raumlufttemperatur (Abgesenkt)
+      min: -100
+      max: 100
+      step: 0.1
+      unit_of_measurement: "°C"
+      device_class: temperature
+      icon: "mdi:thermometer"
+      entity_category: config
+  extract_temp_setpoint_low:
+    address: 58
+    multiplier: 0.1
+    offset: -100
+    groups: [advanced, temperatures]
+    ha:
+      platform: number
+      name: Soll Ablufttemperatur (Abgesenkt)
+      min: -100
+      max: 100
+      step: 0.1
+      unit_of_measurement: "°C"
+      device_class: temperature
+      icon: "mdi:thermometer"
+      entity_category: config
+  system_reset_select:
+    address: 63
+    write_always: true  # a command: re-sending the same value must act again
+    groups: [advanced, system]
+    map:
+      0: Keine Aktion
+      1: Fehlerprotokoll löschen
+      2: Filterprotokoll löschen
+      3: Neustart
+    ha:
+      platform: select
+      name: System Zurücksetzen
+      icon: "mdi:restart"
+      entity_category: config
+  preheater_target:
+    address: 65
+    multiplier: 0.1
+    offset: -100
+    groups: [advanced, preheater]
+    ha:
+      platform: number
+      name: Vorheizregister Zieltemperatur
+      min: -100
+      max: 100
+      step: 0.1
+      unit_of_measurement: "°C"
+      device_class: temperature
+      icon: "mdi:thermometer"
+      entity_category: config
+  auto_summer_winter_switch:
+    address: 69
+    groups: [advanced, system]
+    map:
+      0: Aus
+      1: Ein
+    ha:
+      platform: select
+      name: Automatische Umschaltung Sommer/Winter
+      icon: "mdi:auto-mode"
+      entity_category: config
+  level_3_max_time:
+    address: 70
+    groups: [advanced, ventilation]
+    ha:
+      platform: number
+      name: Lüftungsstufe 3 Maximale Zeit
+      min: 0
+      max: 65000
+      unit_of_measurement: min
+      icon: "mdi:fan-clock"
+      entity_category: config
+  supply_duct_pressure_1:
+    address: 95
+    groups: [advanced, ventilation]
+    ha:
+      platform: number
+      name: Kanaldruck Zuluft Stufe 1
+      min: 0
+      max: 1000
+      unit_of_measurement: Pa
+      device_class: pressure
+      icon: "mdi:waveform"
+      entity_category: config
+  supply_duct_pressure_2:
+    address: 96
+    groups: [advanced, ventilation]
+    ha:
+      platform: number
+      name: Kanaldruck Zuluft Stufe 2
+      min: 0
+      max: 1000
+      unit_of_measurement: Pa
+      device_class: pressure
+      icon: "mdi:waveform"
+      entity_category: config
+  supply_duct_pressure_3:
+    address: 97
+    groups: [advanced, ventilation]
+    ha:
+      platform: number
+      name: Kanaldruck Zuluft Stufe 3
+      min: 0
+      max: 1000
+      unit_of_measurement: Pa
+      device_class: pressure
+      icon: "mdi:waveform"
+      entity_category: config
+  supply_duct_pressure_basic:
+    address: 98
+    groups: [advanced, ventilation]
+    ha:
+      platform: number
+      name: Kanaldruck Zuluft Grundlüftung
+      min: 0
+      max: 1000
+      unit_of_measurement: Pa
+      device_class: pressure
+      icon: "mdi:waveform"
+      entity_category: config
+  extract_duct_pressure_1:
+    address: 99
+    groups: [advanced, ventilation]
+    ha:
+      platform: number
+      name: Kanaldruck Abluft Stufe 1
+      min: 0
+      max: 1000
+      unit_of_measurement: Pa
+      device_class: pressure
+      icon: "mdi:waveform"
+      entity_category: config
+  extract_duct_pressure_2:
+    address: 100
+    groups: [advanced, ventilation]
+    ha:
+      platform: number
+      name: Kanaldruck Abluft Stufe 2
+      min: 0
+      max: 1000
+      unit_of_measurement: Pa
+      device_class: pressure
+      icon: "mdi:waveform"
+      entity_category: config
+  extract_duct_pressure_3:
+    address: 101
+    groups: [advanced, ventilation]
+    ha:
+      platform: number
+      name: Kanaldruck Abluft Stufe 3
+      min: 0
+      max: 1000
+      unit_of_measurement: Pa
+      device_class: pressure
+      icon: "mdi:waveform"
+      entity_category: config
+  extract_duct_pressure_basic:
+    address: 102
+    groups: [advanced, ventilation]
+    ha:
+      platform: number
+      name: Kanaldruck Abluft Grundlüftung
+      min: 0
+      max: 1000
+      unit_of_measurement: Pa
+      device_class: pressure
+      icon: "mdi:waveform"
+      entity_category: config
+  extract_balance_1:
+    address: 83
+    offset: -500
+    groups: [advanced, ventilation]
+    ha:
+      platform: number
+      name: Abluft-Balance Lüftungsstufe 1
+      min: -500
+      max: 500
+      unit_of_measurement: m³/h
+      device_class: volume_flow_rate
+      icon: "mdi:fan-speed-1"
+      entity_category: config
+  extract_balance_2:
+    address: 84
+    offset: -500
+    groups: [advanced, ventilation]
+    ha:
+      platform: number
+      name: Abluft-Balance Lüftungsstufe 2
+      min: -500
+      max: 500
+      unit_of_measurement: m³/h
+      device_class: volume_flow_rate
+      icon: "mdi:fan-speed-2"
+      entity_category: config
+  extract_balance_3:
+    address: 85
+    offset: -500
+    groups: [advanced, ventilation]
+    ha:
+      platform: number
+      name: Abluft-Balance Lüftungsstufe 3
+      min: -500
+      max: 500
+      unit_of_measurement: m³/h
+      device_class: volume_flow_rate
+      icon: "mdi:fan-speed-3"
+      entity_category: config
+  extract_balance_basic:
+    address: 86
+    offset: -500
+    groups: [advanced, ventilation]
+    ha:
+      platform: number
+      name: Abluft-Balance Grundlüftung
+      min: -500
+      max: 500
+      unit_of_measurement: m³/h
+      device_class: volume_flow_rate
+      icon: "mdi:fan"
+      entity_category: config
+  heating_enable:
+    address: 89
+    groups: [standard, heating_cooling]
+    map:
+      0: Deaktivieren
+      1: Aktivieren
+    ha:
+      platform: select
+      name: Freigabe Heizen
+      icon: "mdi:fire"
+      entity_category: config
+  cooling_enable:
+    address: 90
+    groups: [standard, heating_cooling]
+    map:
+      0: Deaktivieren
+      1: Aktivieren
+    ha:
+      platform: select
+      name: Freigabe Kühlen
+      icon: "mdi:snowflake"
+      entity_category: config
+  time_program_ventilation:
+    address: 103
+    groups: [advanced, ventilation]
+    map:
+      0: Inaktiv
+      1: Aktiv
+    ha:
+      platform: select
+      name: Zeitprogramm Lüftungsstufen
+      icon: "mdi:calendar-clock"
+      entity_category: config
+  time_program_temp_control:
+    address: 104
+    groups: [advanced, ventilation]
+    map:
+      0: Inaktiv
+      1: Aktiv
+    ha:
+      platform: select
+      name: Zeitprogramm Temperaturregelung
+      icon: "mdi:calendar-clock"
+      entity_category: config
+  firmwareversion_touchdisplay:
+    address: 105
+    groups: [advanced, firmware]
+    ha:
+      platform: sensor
+      name: Firmware Version Touch Display
+  modbusadresse:
+    address: 208
+    groups: [advanced, modbus_config]
+    ha:
+      platform: number
+      name: Modbus address
+      min: 1.0
+      max: 247.0
+      entity_category: config
+  modbusbaudrate:
+    address: 209
+    groups: [advanced, modbus_config]
+    map:
+      0: "9600"
+      1: "19200"
+    ha:
+      platform: select
+      name: Modbus baudrate
+  modbusparitaet:
+    address: 210
+    groups: [advanced, modbus_config]
+    map:
+      0: None
+      1: Even
+      2: Odd
+    ha:
+      platform: select
+      name: Modbus parity
+  modbussensorsenabled:
+    address: 59
+    groups: [advanced, modbus_config]
+    ha:
+      platform: number
+      name: Activate modbus sensors
+      min: 0.0
+      max: 63.0
+      entity_category: config
+  fagregtype:
+    address: 80
+    groups: [advanced, fan_control]
+    map:
+      0: Constant air volume flow
+      1: Constant pressure
+    ha:
+      platform: select
+      name: Fan regulation
+  epb_activate:
+    address: 82
+    groups: [advanced, co2_control]
+    map:
+      0: Inactive
+      1: Active
+    ha:
+      platform: select
+      name: EPB CO2
+  epb_co2control:
+    address: 108
+    groups: [advanced, co2_control]
+    map:
+      0: Inactive
+      1: Active
+    ha:
+      platform: select
+      name: EPB CO2 Regulation
+  displayshowairqulity:
+    address: 135
+    groups: [advanced, firmware]
+    map:
+      0: Inactive
+      1: Active
+    ha:
+      platform: select
+      name: Touch Display Show Air Quality
+  baudratesensorbus:
+    address: 136
+    groups: [advanced, modbus_config]
+    map:
+      0: "9600"
+      1: "19200"
+    ha:
+      platform: select
+      name: Baudrate Modbus sensors
+  preheater_max_temp:
+    address: 147
+    multiplier: 0.1
+    offset: -100.0
+    groups: [advanced, preheater]
+    ha:
+      platform: number
+      name: Pre-heater max temperature
+      min: 0.0
+      max: 50.0
+      step: 0.1
+      entity_category: config
+  enableairfilteralarm:
+    address: 157
+    groups: [advanced, faults]
+    ha:
+      platform: number
+      name: EnableAirfilterAlarm
+      min: 0.0
+      max: 1.0
+      entity_category: config
+  enableextractsmoke:
+    address: 158
+    groups: [advanced, external_sensors]
+    map:
+      0: aus
+      1: "NO"
+      2: NC
+    ha:
+      platform: select
+      name: EnableExtractSmoke 0=off 1=NO 2=NC
+  humidity_setpoint_winter:
+    address: 2202
+    groups: [advanced, humidity_control]
+    ha:
+      platform: number
+      name: Relative humidity setpoint Winter
+      min: 20.0
+      max: 80.0
+      unit_of_measurement: "%"
+      entity_category: config
+  userenablepresence:
+    address: 2203
+    groups: [advanced, external_sensors]
+    ha:
+      platform: number
+      name: Enable Presence mode
+      min: 0.0
+      max: 1.0
+      entity_category: config
+  summernightcool_enable:
+    address: 2204
+    groups: [advanced, summer_night_cooling]
+    ha:
+      platform: number
+      name: Enable Summernight cooling
+      min: 0.0
+      max: 1.0
+      entity_category: config
+  summernightcool_temp_on:
+    address: 2205
+    groups: [advanced, summer_night_cooling]
+    ha:
+      platform: number
+      name: Summernight cooling enable T
+      min: 100.0
+      max: 350.0
+      entity_category: config
+  summernightcool_temp_off:
+    address: 2206
+    multiplier: 0.1
+    groups: [advanced, summer_night_cooling]
+    ha:
+      platform: number
+      name: Summernight cooling disable T
+      min: 10.0
+      max: 35.0
+      step: 0.1
+      entity_category: config
+  summernightcool_activation:
+    address: 2207
+    multiplier: 0.1
+    groups: [advanced, summer_night_cooling]
+    ha:
+      platform: number
+      name: Summernight cooling release T
+      min: 10.0
+      max: 35.0
+      step: 0.1
+      entity_category: config
+  summernightcool_starttime_hour:
+    address: 2208
+    multiplier: 0.1
+    groups: [advanced, summer_night_cooling]
+    ha:
+      platform: number
+      name: Summernight cooling start hour
+      min: 0.0
+      max: 2.3
+      step: 0.1
+      unit_of_measurement: h
+      device_class: duration
+      entity_category: config
+  summernightcool_starttime_min:
+    address: 2209
+    groups: [advanced, summer_night_cooling]
+    ha:
+      platform: number
+      name: Summernight cooling start minute
+      min: 0.0
+      max: 59.0
+      entity_category: config
+  summernightcool_stoptime_hour:
+    address: 2210
+    groups: [advanced, summer_night_cooling]
+    ha:
+      platform: number
+      name: Summernight cooling stop hour
+      min: 0.0
+      max: 23.0
+      unit_of_measurement: h
+      device_class: duration
+      entity_category: config
+  summernightcool_stoptime_min:
+    address: 2211
+    groups: [advanced, summer_night_cooling]
+    ha:
+      platform: number
+      name: Summernight cooling stop minute
+      min: 0.0
+      max: 59.0
+      entity_category: config
+  summernightcool_fanlevel:
+    address: 2212
+    groups: [advanced, summer_night_cooling]
+    ha:
+      platform: number
+      name: Summernight cooling ventilation level
+      min: 0.0
+      max: 3.0
+      entity_category: config
+  summernightcool_enable_level:
+    address: 2213
+    groups: [advanced, summer_night_cooling]
+    map:
+      0: Only in Standby
+      1: All levels
+    ha:
+      platform: select
+      name: Summernight cooling release ventilation level
+
+# Input registers: 16-bit words, read-only (Modbus FC04 read).
+input:
+  l5_ai1_co2_sensor:
+    address: 2
+    multiplier: 0.4884
+    groups: [advanced, co2_control]
+    ha:
+      platform: sensor
+      name: L5/Ai1 CO2 Sensor
+      unit_of_measurement: ppm
+      device_class: carbon_dioxide
+      state_class: measurement
+      precision: 0
+      icon: "mdi:molecule-co2"
+  l7_ai2_rf_sensor:
+    address: 3
+    multiplier: 0.02442
+    groups: [advanced, humidity_control]
+    ha:
+      platform: sensor
+      name: L7/Ai2 rF Sensor
+      unit_of_measurement: "%"
+      device_class: humidity
+      state_class: measurement
+      precision: 1
+      icon: "mdi:water-percent"
+  outdoor_temp_damped:
+    address: 13
+    multiplier: 0.1
+    offset: -100
+    groups: [standard, temperatures]
+    ha:
+      platform: sensor
+      name: Außentemperatur gedämpft
+      unit_of_measurement: "°C"
+      device_class: temperature
+      state_class: measurement
+      precision: 1
+      icon: "mdi:thermometer"
+  extract_temp_external:
+    address: 103
+    multiplier: 0.01221
+    groups: [advanced, temperatures]
+    ha:
+      platform: sensor
+      name: L7/Ai4 Abluft externer Sensor
+      unit_of_measurement: "°C"
+      device_class: temperature
+      state_class: measurement
+      precision: 1
+      icon: "mdi:thermometer"
+  supply_temp_external:
+    address: 4
+    multiplier: 0.1
+    offset: -100
+    groups: [advanced, temperatures]
+    ha:
+      platform: sensor
+      name: Zuluft Temperatur (extern)
+      unit_of_measurement: "°C"
+      device_class: temperature
+      state_class: measurement
+      precision: 1
+      icon: "mdi:thermometer"
+  outdoor_temp_external:
+    address: 5
+    multiplier: 0.1
+    offset: -100
+    groups: [advanced, temperatures]
+    ha:
+      platform: sensor
+      name: Außenluft Temperatur (extern)
+      unit_of_measurement: "°C"
+      device_class: temperature
+      state_class: measurement
+      precision: 1
+      icon: "mdi:thermometer"
+  room_temp_external:
+    address: 9
+    multiplier: 0.1
+    offset: -100
+    groups: [advanced, temperatures]
+    ha:
+      platform: sensor
+      name: Raum Temperatur (extern)
+      unit_of_measurement: "°C"
+      device_class: temperature
+      state_class: measurement
+      precision: 1
+      icon: "mdi:thermometer"
+  t9_touch_display:
+    address: 10
+    multiplier: 0.1
+    offset: -100
+    groups: [advanced, temperatures]
+    ha:
+      platform: sensor
+      name: Raumtemperatur TouchDisplay
+      unit_of_measurement: "°C"
+      device_class: temperature
+      state_class: measurement
+      precision: 1
+      icon: "mdi:thermometer"
+  heating_mixer_signal:
+    address: 11
+    multiplier: 0.01
+    groups: [advanced, heating_cooling]
+    ha:
+      platform: sensor
+      name: Heizmischer Steuersignal
+      unit_of_measurement: V
+      precision: 2
+      icon: "mdi:fire"
+  cooling_mixer_signal:
+    address: 12
+    multiplier: 0.01
+    groups: [advanced, heating_cooling]
+    ha:
+      platform: sensor
+      name: Kühlmischer Steuersignal
+      unit_of_measurement: V
+      precision: 2
+      icon: "mdi:snowflake"
+  combi_mixer_signal:
+    address: 26
+    multiplier: 0.01
+    groups: [advanced, heating_cooling]
+    ha:
+      platform: sensor
+      name: Kombiregister Mischer Steuersignal
+      unit_of_measurement: V
+      precision: 2
+      icon: "mdi:water-opacity"
+  relay_h2_preheater:
+    address: 16
+    on_value: 1
+    groups: [advanced, preheater]
+    ha:
+      platform: binary_sensor
+      name: Vorheizregister Relais
+      device_class: running
+      icon: "mdi:radiator"
+  relay_h3_heat_demand:
+    address: 17
+    on_value: 1
+    groups: [advanced, heating_cooling]
+    ha:
+      platform: binary_sensor
+      name: Heizanforderung
+      device_class: heat
+      icon: "mdi:fire"
+  relay_h5_cool_demand:
+    address: 18
+    on_value: 1
+    groups: [advanced, heating_cooling]
+    ha:
+      platform: binary_sensor
+      name: Kühlanforderung
+      device_class: running
+      icon: "mdi:snowflake"
+  relay_h67_fans:
+    address: 19
+    on_value: 1
+    groups: [advanced, fan_control]
+    ha:
+      platform: binary_sensor
+      name: Ventilatoren
+      device_class: running
+      icon: "mdi:fan"
+  bypass_damper_status:
+    address: 20
+    on_value: 1
+    groups: [standard, heat_exchanger]
+    ha:
+      platform: binary_sensor
+      name: Bypassklappe Status
+      device_class: opening
+      icon: "mdi:valve"
+  relay_h9_air_dampers:
+    address: 21
+    on_value: 1
+    groups: [advanced, fan_control]
+    ha:
+      platform: binary_sensor
+      name: "Außenluft- & Fortluftklappen"
+      device_class: opening
+      icon: "mdi:valve"
+  relay_h10_heating_pump:
+    address: 27
+    on_value: 1
+    groups: [advanced, preheater]
+    ha:
+      platform: binary_sensor
+      name: Pumpe Nachheizregister
+      device_class: running
+      icon: "mdi:pump"
+  relay_h11_cooling_pump:
+    address: 28
+    on_value: 1
+    groups: [advanced, heating_cooling]
+    ha:
+      platform: binary_sensor
+      name: Pumpe Kühl-/Kombiregister
+      device_class: running
+      icon: "mdi:pump"
+  collective_fault:
+    address: 29
+    on_value: 1
+    groups: [basic, faults]
+    ha:
+      platform: binary_sensor
+      name: Summenstörmeldung
+      device_class: problem
+      icon: "mdi:alert-circle"
+      entity_category: diagnostic
+  relay_h12b_filter_signal:
+    address: 41
+    on_value: 1
+    groups: [advanced, filter]
+    ha:
+      platform: binary_sensor
+      name: Filtermeldung
+      device_class: problem
+      icon: "mdi:air-filter"
+      entity_category: diagnostic
+  outdoor_air_temp:
+    address: 30
+    multiplier: 0.1
+    offset: -100
+    groups: [basic, temperatures]
+    ha:
+      platform: sensor
+      name: Temperatur Außenluft
+      unit_of_measurement: "°C"
+      device_class: temperature
+      state_class: measurement
+      precision: 1
+      icon: "mdi:thermometer"
+  exhaust_air_temp:
+    address: 31
+    multiplier: 0.1
+    offset: -100
+    groups: [standard, temperatures]
+    ha:
+      platform: sensor
+      name: Temperatur Fortluft
+      unit_of_measurement: "°C"
+      device_class: temperature
+      state_class: measurement
+      precision: 1
+      icon: "mdi:thermometer"
+  extract_air_temp:
+    address: 32
+    multiplier: 0.1
+    offset: -100
+    groups: [basic, temperatures]
+    ha:
+      platform: sensor
+      name: Temperatur Abluft
+      unit_of_measurement: "°C"
+      device_class: temperature
+      state_class: measurement
+      precision: 1
+      icon: "mdi:thermometer"
+  supply_air_temp:
+    address: 33
+    multiplier: 0.1
+    offset: -100
+    groups: [basic, temperatures]
+    ha:
+      platform: sensor
+      name: Temperatur Zuluft
+      unit_of_measurement: "°C"
+      device_class: temperature
+      state_class: measurement
+      precision: 1
+      icon: "mdi:thermometer"
+  preheater_temp:
+    address: 34
+    multiplier: 0.1
+    offset: -100
+    groups: [standard, preheater]
+    ha:
+      platform: sensor
+      name: Temperatur Vorheizregister
+      unit_of_measurement: "°C"
+      device_class: temperature
+      state_class: measurement
+      precision: 1
+      icon: "mdi:thermometer"
+  e1_din_extern_aus_bmz:
+    address: 37
+    on_value: 1
+    groups: [advanced, external_sensors]
+    ha:
+      platform: binary_sensor
+      name: Extern Aus / BMZ
+      icon: "mdi:alert-circle"
+  ext_din_level_3:
+    address: 38
+    on_value: 1
+    groups: [advanced, external_sensors]
+    ha:
+      platform: binary_sensor
+      name: Extern Lüftungsstufe 3
+      device_class: running
+      icon: "mdi:fan"
+  supply_fan_speed:
+    address: 39
+    groups: [standard, fan_control]
+    ha:
+      platform: sensor
+      name: Drehzahl Zuluft
+      unit_of_measurement: rpm
+      icon: "mdi:fan"
+  exhaust_fan_speed:
+    address: 40
+    groups: [standard, fan_control]
+    ha:
+      platform: sensor
+      name: Drehzahl Abluft
+      unit_of_measurement: rpm
+      icon: "mdi:fan"
+  supply_airflow_setpoint:
+    address: 42
+    groups: [advanced, ventilation]
+    ha:
+      platform: sensor
+      name: Sollwert Zuluftvolumenstrom
+      unit_of_measurement: m³/h
+      device_class: volume_flow_rate
+      state_class: measurement
+      icon: "mdi:air-filter"
+  extract_airflow_setpoint:
+    address: 43
+    groups: [advanced, ventilation]
+    ha:
+      platform: sensor
+      name: Sollwert Abluftvolumenstrom
+      unit_of_measurement: m³/h
+      device_class: volume_flow_rate
+      state_class: measurement
+      icon: "mdi:air-filter"
+  msensor1_co2:
+    address: 44
+    groups: [advanced, co2_control]
+    ha:
+      platform: sensor
+      name: CO2 Modbus Sensor 1
+      unit_of_measurement: ppm
+      device_class: carbon_dioxide
+      state_class: measurement
+      icon: "mdi:molecule-co2"
+  msensor1_rf:
+    address: 45
+    groups: [advanced, humidity_control]
+    ha:
+      platform: sensor
+      name: Luftfeuchte Modbus Sensor 1
+      unit_of_measurement: "%"
+      device_class: humidity
+      state_class: measurement
+      icon: "mdi:water-percent"
+  supply_airflow_actual:
+    address: 46
+    groups: [standard, ventilation]
+    ha:
+      platform: sensor
+      name: Istwert Zuluftvolumenstrom
+      unit_of_measurement: m³/h
+      device_class: volume_flow_rate
+      state_class: measurement
+      icon: "mdi:air-filter"
+  extract_airflow_actual:
+    address: 47
+    groups: [standard, ventilation]
+    ha:
+      platform: sensor
+      name: Istwert Abluftvolumenstrom
+      unit_of_measurement: m³/h
+      device_class: volume_flow_rate
+      state_class: measurement
+      icon: "mdi:air-filter"
+  operating_status:
+    address: 48
+    groups: [basic, ventilation]
+    map:
+      0: CPU Startup
+      1: Standby
+      2: Anlauf
+      3: Betrieb
+      4: Nachlauf
+      5: Standby Powersafe
+      6: Testmodus
+    ha:
+      platform: sensor
+      name: Betriebsstatus
+      icon: "mdi:state-machine"
+  filter_reststandzeit:
+    address: 50
+    groups: [basic, filter]
+    ha:
+      platform: sensor
+      name: Filter Reststandzeit
+      unit_of_measurement: h
+      icon: "mdi:timer-sand"
+  supply_temp_setpoint_calculated:
+    address: 55
+    multiplier: 0.1
+    offset: -100
+    groups: [advanced, temperatures]
+    ha:
+      platform: sensor
+      name: Berechnete Zuluftsolltemperatur
+      unit_of_measurement: "°C"
+      device_class: temperature
+      state_class: measurement
+      precision: 1
+      icon: "mdi:thermometer"
+  co2_regelsignal:
+    address: 56
+    groups: [advanced, co2_control]
+    ha:
+      platform: sensor
+      name: CO2 Regelsignal Sollwert
+      unit_of_measurement: m³/h
+      device_class: volume_flow_rate
+      state_class: measurement
+      icon: "mdi:molecule-co2"
+  preheater_pwm:
+    address: 58
+    multiplier: 0.01
+    groups: [advanced, preheater]
+    ha:
+      platform: sensor
+      name: Vorheizregister PWM
+      unit_of_measurement: "%"
+      precision: 2
+      icon: "mdi:fire-alert"
+  current_ventilation_level:
+    address: 59
+    groups: [basic, ventilation]
+    map:
+      0: Standby
+      1: Stufe 1
+      2: Stufe 2
+      3: Stufe 3
+      4: Grundlüftung
+      6: AUS von extern
+      7: Fehler
+    ha:
+      platform: sensor
+      name: Aktuelle Lüftungsstufe
+      icon: "mdi:stairs"
+  fault_ghx:
+    address: 60
+    on_value: 1
+    groups: [advanced, faults]
+    ha:
+      platform: binary_sensor
+      name: Fehler Erdwärmetauscher
+      device_class: problem
+      icon: "mdi:alert-circle"
+      entity_category: diagnostic
+  fault_panel:
+    address: 61
+    on_value: 1
+    groups: [advanced, faults]
+    ha:
+      platform: binary_sensor
+      name: Fehler Bedieneinheit
+      device_class: problem
+      icon: "mdi:alert-circle"
+      entity_category: diagnostic
+  fault_postheater_frost:
+    address: 62
+    on_value: 1
+    groups: [advanced, faults]
+    ha:
+      platform: binary_sensor
+      name: Fehler Frostschutz NHR (Din3)
+      device_class: problem
+      icon: "mdi:alert-circle"
+      entity_category: diagnostic
+  fault_exhaust_fan:
+    address: 63
+    on_value: 1
+    groups: [advanced, faults]
+    ha:
+      platform: binary_sensor
+      name: Fehler Fortluftventilator
+      device_class: problem
+      icon: "mdi:alert-circle"
+      entity_category: diagnostic
+  fault_supply_fan:
+    address: 64
+    on_value: 1
+    groups: [advanced, faults]
+    ha:
+      platform: binary_sensor
+      name: Fehler Zuluftventilator
+      device_class: problem
+      icon: "mdi:alert-circle"
+      entity_category: diagnostic
+  fault_t1_outdoor:
+    address: 65
+    on_value: 1
+    groups: [advanced, faults]
+    ha:
+      platform: binary_sensor
+      name: Fehler Temperatur T1 (Außenluft)
+      device_class: problem
+      icon: "mdi:alert-circle"
+      entity_category: diagnostic
+  fault_t2_exhaust:
+    address: 66
+    on_value: 1
+    groups: [advanced, faults]
+    ha:
+      platform: binary_sensor
+      name: Fehler Temperatur T2 (Fortluft)
+      device_class: problem
+      icon: "mdi:alert-circle"
+      entity_category: diagnostic
+  fault_t3_extract:
+    address: 67
+    on_value: 1
+    groups: [advanced, faults]
+    ha:
+      platform: binary_sensor
+      name: Fehler Temperatur T3 (Abluft)
+      device_class: problem
+      icon: "mdi:alert-circle"
+      entity_category: diagnostic
+  fault_t4_supply:
+    address: 68
+    on_value: 1
+    groups: [advanced, faults]
+    ha:
+      platform: binary_sensor
+      name: Fehler Temperatur T4 (Zuluft)
+      device_class: problem
+      icon: "mdi:alert-circle"
+      entity_category: diagnostic
+  fault_t5_preheater:
+    address: 69
+    on_value: 1
+    groups: [advanced, faults]
+    ha:
+      platform: binary_sensor
+      name: Fehler Temperatur T5 (Vorheizregister)
+      device_class: problem
+      icon: "mdi:alert-circle"
+      entity_category: diagnostic
+  fault_t6_supply_external:
+    address: 70
+    on_value: 1
+    groups: [advanced, faults]
+    ha:
+      platform: binary_sensor
+      name: Fehler Temperatur T6 (Zuluft extern)
+      device_class: problem
+      icon: "mdi:alert-circle"
+      entity_category: diagnostic
+  fault_t7_outdoor_external:
+    address: 71
+    on_value: 1
+    groups: [advanced, faults]
+    ha:
+      platform: binary_sensor
+      name: Fehler Temperatur T7 (Außenluft extern)
+      device_class: problem
+      icon: "mdi:alert-circle"
+      entity_category: diagnostic
+  fault_t8_room_external:
+    address: 72
+    on_value: 1
+    groups: [advanced, faults]
+    ha:
+      platform: binary_sensor
+      name: Fehler Temperatur T8 (Raum extern)
+      device_class: problem
+      icon: "mdi:alert-circle"
+      entity_category: diagnostic
+  fault_fan_communication:
+    address: 73
+    on_value: 1
+    groups: [advanced, faults]
+    ha:
+      platform: binary_sensor
+      name: Fehler Ventilatoren Kommunikation
+      device_class: problem
+      icon: "mdi:alert-circle"
+      entity_category: diagnostic
+  fault_low_supply_temp:
+    address: 74
+    on_value: 1
+    groups: [advanced, faults]
+    ha:
+      platform: binary_sensor
+      name: Fehler Niedrige Zulufttemperatur
+      device_class: problem
+      icon: "mdi:alert-circle"
+      entity_category: diagnostic
+  fault_filter:
+    address: 75
+    on_value: 1
+    groups: [advanced, faults]
+    ha:
+      platform: binary_sensor
+      name: Fehler Filtermeldung
+      device_class: problem
+      icon: "mdi:alert-circle"
+      entity_category: diagnostic
+  fault_low_preheater_temp:
+    address: 76
+    on_value: 1
+    groups: [advanced, faults]
+    ha:
+      platform: binary_sensor
+      name: Fehler Niedrige Vorheizregister Temperatur
+      device_class: problem
+      icon: "mdi:alert-circle"
+      entity_category: diagnostic
+  fault_postheater_frost_protection:
+    address: 80
+    on_value: 1
+    groups: [advanced, faults]
+    ha:
+      platform: binary_sensor
+      name: Fehler NHR Frostschutz
+      device_class: problem
+      icon: "mdi:alert-circle"
+      entity_category: diagnostic
+  fault_modbus_sensors:
+    address: 88
+    on_value: 1
+    groups: [advanced, faults]
+    ha:
+      platform: binary_sensor
+      name: Fehler Modbus Sensoren
+      device_class: problem
+      icon: "mdi:alert-circle"
+      entity_category: diagnostic
+  co2_sensor_1:
+    address: 89
+    groups: [standard, co2_control]
+    ha:
+      platform: sensor
+      name: CO2 Sensor 1
+      unit_of_measurement: ppm
+      device_class: carbon_dioxide
+      state_class: measurement
+      icon: "mdi:molecule-co2"
+  co2_sensor_2:
+    address: 90
+    groups: [standard, co2_control]
+    ha:
+      platform: sensor
+      name: CO2 Sensor 2
+      unit_of_measurement: ppm
+      device_class: carbon_dioxide
+      state_class: measurement
+      icon: "mdi:molecule-co2"
+  humidity_sensor_1:
+    address: 91
+    groups: [standard, humidity_control]
+    ha:
+      platform: sensor
+      name: Feuchtesensor 1
+      unit_of_measurement: "%"
+      device_class: humidity
+      state_class: measurement
+      icon: "mdi:water-percent"
+  humidity_sensor_2:
+    address: 92
+    groups: [standard, humidity_control]
+    ha:
+      platform: sensor
+      name: Feuchtesensor 2
+      unit_of_measurement: "%"
+      device_class: humidity
+      state_class: measurement
+      icon: "mdi:water-percent"
+  msensor2_co2:
+    address: 97
+    groups: [advanced, co2_control]
+    ha:
+      platform: sensor
+      name: CO2 Modbus Sensor 2
+      unit_of_measurement: ppm
+      device_class: carbon_dioxide
+      state_class: measurement
+      icon: "mdi:molecule-co2"
+  msensor2_rf:
+    address: 98
+    groups: [advanced, humidity_control]
+    ha:
+      platform: sensor
+      name: Luftfeuchte Modbus Sensor 2
+      unit_of_measurement: "%"
+      device_class: humidity
+      state_class: measurement
+      icon: "mdi:water-percent"
+  firmware_version:
+    address: 23
+    groups: [advanced, firmware]
+    ha:
+      platform: sensor
+      name: Firmware Version
+      unit_of_measurement: ""
+      icon: "mdi:information"
+      entity_category: diagnostic
+  lg_modell:
+    address: 25
+    groups: [advanced, firmware]
+    map:
+      0: LG350
+      1: LG450
+      2: LG740
+    ha:
+      platform: sensor
+      name: Lüftungsgerät Modell
+      icon: "mdi:information"
+      entity_category: diagnostic
+  firmware_version_touch_display:
+    address: 105
+    groups: [advanced, firmware]
+    ha:
+      platform: sensor
+      name: Firmware Version TouchDisplay
+      unit_of_measurement: ""
+      icon: "mdi:information"
+      entity_category: diagnostic
+  ext_din_frost_protection:
+    address: 108
+    on_value: 1
+    groups: [advanced, external_sensors]
+    ha:
+      platform: binary_sensor
+      name: Extern Frostschutz
+      device_class: running
+      icon: "mdi:snowflake"
+  room_setpoint_time_program_status:
+    address: 118
+    on_value: 1
+    groups: [advanced, ventilation]
+    ha:
+      platform: binary_sensor
+      name: Zeitprogramm Raumtemperatur Status
+      device_class: running
+      icon: "mdi:calendar-clock"
+  ventilation_time_program_status:
+    address: 119
+    groups: [advanced, ventilation]
+    map:
+      0: Inaktiv
+      1: Stufe 1
+      2: Stufe 2
+      3: Stufe 3
+      4: Grundlüftung
+      5: Standby
+    ha:
+      platform: sensor
+      name: Zeitprogramm Lüftungsstufe
+      icon: "mdi:calendar-clock"
+  level_2_hours:
+    address: 81
+    groups: [advanced, ventilation]
+    ha:
+      platform: sensor
+      name: Betriebsstunden Stufe 2
+      unit_of_measurement: h
+      icon: "mdi:fan-speed-2"
+      entity_category: diagnostic
+  level_3_hours:
+    address: 82
+    groups: [advanced, ventilation]
+    ha:
+      platform: sensor
+      name: Betriebsstunden Stufe 3
+      unit_of_measurement: h
+      icon: "mdi:fan-speed-3"
+      entity_category: diagnostic
+  basic_ventilation_hours:
+    address: 83
+    groups: [advanced, ventilation]
+    ha:
+      platform: sensor
+      name: Betriebsstunden Grundlüftung
+      unit_of_measurement: h
+      icon: "mdi:fan"
+      entity_category: diagnostic
+  total_ventilation_hours:
+    address: 84
+    groups: [standard, ventilation]
+    ha:
+      platform: sensor
+      name: Betriebsstunden Gesamt
+      unit_of_measurement: h
+      icon: "mdi:fan"
+      entity_category: diagnostic
+  heater_hours:
+    address: 85
+    groups: [advanced, preheater]
+    ha:
+      platform: sensor
+      name: Betriebsstunden Heizregister
+      unit_of_measurement: h
+      icon: "mdi:fire"
+      entity_category: diagnostic
+  bypass_hours:
+    address: 86
+    groups: [advanced, heat_exchanger]
+    ha:
+      platform: sensor
+      name: Betriebsstunden Bypass
+      unit_of_measurement: h
+      icon: "mdi:valve"
+      entity_category: diagnostic
+  level_1_hours:
+    address: 87
+    groups: [advanced, ventilation]
+    ha:
+      platform: sensor
+      name: Betriebsstunden Stufe 1
+      unit_of_measurement: h
+      icon: "mdi:fan-speed-1"
+      entity_category: diagnostic
+  msensor3_co2_id_104:
+    address: 5200
+    groups: [advanced, co2_control]
+    ha:
+      platform: sensor
+      name: CO2 air quality modbus sensor 3
+      unit_of_measurement: ppm
+      device_class: carbon_dioxide
+      state_class: measurement
+  msensor3_rf_id_104:
+    address: 5201
+    groups: [advanced, humidity_control]
+    ha:
+      platform: sensor
+      name: Relative humidity modbus sensor 3
+      unit_of_measurement: "%"
+      state_class: measurement
+  msensor4_co2_id_105:
+    address: 5202
+    groups: [advanced, co2_control]
+    ha:
+      platform: sensor
+      name: CO2 air quality modbus sensor 4
+      unit_of_measurement: ppm
+      device_class: carbon_dioxide
+      state_class: measurement
+  msensor4_rf_id_105:
+    address: 5203
+    groups: [advanced, humidity_control]
+    ha:
+      platform: sensor
+      name: Relative humidity modbus sensor 4
+      unit_of_measurement: "%"
+      state_class: measurement
+  msensor5_co2_id_106:
+    address: 5204
+    groups: [advanced, co2_control]
+    ha:
+      platform: sensor
+      name: CO2 air quality modbus sensor 5
+      unit_of_measurement: ppm
+      device_class: carbon_dioxide
+      state_class: measurement
+  msensor5_rf_id_106:
+    address: 5205
+    groups: [advanced, humidity_control]
+    ha:
+      platform: sensor
+      name: Relative humidity modbus sensor 5
+      unit_of_measurement: "%"
+      state_class: measurement
+  msensor6_co2_id_4:
+    address: 5206
+    groups: [advanced, co2_control]
+    ha:
+      platform: sensor
+      name: CO2 air quality modbus sensor 6
+      unit_of_measurement: ppm
+      device_class: carbon_dioxide
+      state_class: measurement
+  msensor6_rf_id_4:
+    address: 5207
+    groups: [advanced, humidity_control]
+    ha:
+      platform: sensor
+      name: Relative humidity modbus sensor 6
+      unit_of_measurement: "%"
+      state_class: measurement
+  extract_duct_pressure:
+    address: 5208
+    groups: [advanced, ventilation]
+    ha:
+      platform: sensor
+      name: Extract air duct pressure
+      unit_of_measurement: Pa
+      state_class: measurement
+  supply_duct_pressure:
+    address: 5210
+    groups: [advanced, ventilation]
+    ha:
+      platform: sensor
+      name: Supply air duct pressure
+      unit_of_measurement: Pa
+      state_class: measurement
+  aktueller_co2_wert:
+    address: 5212
+    groups: [advanced, co2_control]
+    ha:
+      platform: sensor
+      name: Current CO2 control value
+      unit_of_measurement: ppm
+      device_class: carbon_dioxide
+      state_class: measurement
+  fault_z23_pressure_sensor_comm:
+    address: 5213
+    groups: [advanced, faults]
+    ha:
+      platform: sensor
+      name: Error modbus communication to external pressure sensor
+  fault_z24_low_supply_duct_pressure:
+    address: 5214
+    groups: [advanced, faults]
+    ha:
+      platform: sensor
+      name: Low supply air duct pressure
+  fault_z25_high_supply_duct_pressure:
+    address: 5215
+    groups: [advanced, faults]
+    ha:
+      platform: sensor
+      name: High supply air duct pressure
+  fault_z26_low_extract_duct_pressure:
+    address: 5216
+    groups: [advanced, faults]
+    ha:
+      platform: sensor
+      name: Low extract air duct pressure
+  fault_z27_high_extract_duct_pressure:
+    address: 5217
+    groups: [advanced, faults]
+    ha:
+      platform: sensor
+      name: High extract air duct pressure
+  preheater_air_reduction:
+    address: 5218
+    groups: [advanced, preheater]
+    ha:
+      platform: sensor
+      name: Pre-heater air reduction
+  preheater_airflow_reduction:
+    address: 5219
+    groups: [advanced, preheater]
+    ha:
+      platform: sensor
+      name: Pre-heater Volume flow reduction
+  z28_danger_condensation:
+    address: 5226
+    groups: [advanced, faults]
+    ha:
+      platform: sensor
+      name: Z28 danger condensation
+  z29_airfilter_sup:
+    address: 5227
+    groups: [advanced, faults]
+    ha:
+      platform: sensor
+      name: Z29 Airfilter SUP
+  z30_airfilter_eta:
+    address: 5228
+    groups: [advanced, faults]
+    ha:
+      platform: sensor
+      name: Z30 Airfilter ETA
+  z31_external_preheater_alarm:
+    address: 5229
+    groups: [advanced, faults]
+    ha:
+      platform: sensor
+      name: Z31 External Preheater alarm
+  z32_door_contact:
+    address: 5230
+    groups: [advanced, faults]
+    ha:
+      platform: sensor
+      name: Z32 Door contact
+  sensorfilterpress_sup:
+    address: 5231
+    groups: [advanced, filter]
+    ha:
+      platform: sensor
+      name: Filterpressure SUP
+  sensorfilterpress_eta:
+    address: 5232
+    groups: [advanced, filter]
+    ha:
+      platform: sensor
+      name: Filterpressure ETA
+  currentrhvalue:
+    address: 5233
+    groups: [advanced, humidity_control]
+    ha:
+      platform: sensor
+      name: Current rH value
+  summernightcooling_status:
+    address: 5248
+    groups: [advanced, summer_night_cooling]
+    ha:
+      platform: sensor
+      name: Sommernacht Kühlung Status
+  summernightcooling_time:
+    address: 5249
+    groups: [advanced, summer_night_cooling]
+    ha:
+      platform: sensor
+      name: Sommernacht Kühlung Testzeit
+  summernightcooling_time_check:
+    address: 5250
+    groups: [advanced, summer_night_cooling]
+    ha:
+      platform: sensor
+      name: Sommernacht Kühlung Wiederholungszeit
+  din1_externalsummernightcoolingenabled:
+    address: 5251
+    groups: [advanced, summer_night_cooling]
+    ha:
+      platform: sensor
+      name: Din1 Extern Sommernacht Kühlung aktiviert
+
+# Templates: composite Home Assistant entities derived from the registers above.
+template:
+  ventilation:
+    ha:
+      platform: fan
+      name: Lüftung
+    groups: [basic, ventilation]
+    state: "{{ ventilation_level_raw is not none and ventilation_level_raw > 0 }}"
+    preset_mode: "{{ {1: 'Stufe 1', 2: 'Stufe 2', 3: 'Stufe 3', 4: 'Grundlüftung'}.get(ventilation_level_raw) }}"
+    preset_modes: [Grundlüftung, Stufe 1, Stufe 2, Stufe 3]
+    turn_on:
+      entity: ventilation_level_raw
+      value: 2
+    turn_off:
+      entity: ventilation_level_raw
+      value: 0
+    set_preset_mode:
+      entity: ventilation_level_raw
+      map:
+        Grundlüftung: 4
+        Stufe 1: 1
+        Stufe 2: 2
+        Stufe 3: 3
+  klima:
+    ha:
+      platform: climate
+      name: Klima
+    groups: [basic, temperatures]
+    current_temperature: |-
+      {{ {'Zuluft': supply_air_temp,
+          'Raum': extract_air_temp,
+          'Abluft': extract_air_temp}.get(temperature_control_mode_select) }}
+    target_temperature: |-
+      {{ {'Zuluft': supply_temp_setpoint,
+          'Raum': room_temp_setpoint,
+          'Abluft': extract_temp_setpoint}.get(temperature_control_mode_select) }}
+    hvac_mode: "{{ 'cool' if key('summer_winter_mode_select') == 1 else 'heat' }}"
+    hvac_action: |-
+      {{ 'idle' if current_ventilation_level not in ['Stufe 1', 'Stufe 2', 'Stufe 3', 'Grundlüftung']
+         else ('cooling' if key('summer_winter_mode_select') == 1 else 'heating')
+              if bypass_damper_status
+         else 'fan' }}
+    min_temp: 15
+    max_temp: 30
+    temp_step: 0.5
+    set_temperature:
+      by: "{{ temperature_control_mode_select }}"
+      cases:
+        Zuluft:
+          entity: supply_temp_setpoint
+        Raum:
+          entity: room_temp_setpoint
+        Abluft:
+          entity: extract_temp_setpoint
+    set_hvac_mode:
+      entity: summer_winter_mode_select
+      map:
+        heat: Winter
+        cool: Sommer
+
+# Translations: per-language text for this device's human-facing strings (device model, group labels, entity names, map/flag values), keyed by the source string.
+
+translations:
+  Lüftungsgerät LG 350 - LG 450:
+    de: Lüftungsgerät LG 350 - LG 450
+    en: Ventilation unit LG 350 - LG 450
+  CO2 control:
+    en: CO2 control
+    de: CO2 Regelung
+  Humidity control:
+    en: Humidity control
+    de: Feuchte Regelung
+  T8 extern:
+    de: T8 extern
+    en: T8 external
+  Inaktiv:
+    de: Inaktiv
+    en: Inactive
+  Bedieneinheit Fehlerausgabe:
+    de: Bedieneinheit Fehlerausgabe
+    en: Control unit error output
+  CO2 Regelung:
+    de: CO2 Regelung
+    en: CO2 control
+  Feuchte Regelung:
+    de: Feuchte Regelung
+    en: Humidity control
+  Sommer/Winter Zeitumstellung:
+    de: Sommer/Winter Zeitumstellung
+    en: Summer/winter time change
+  Bypassklappe Stellung:
+    de: Bypassklappe Stellung
+    en: Bypass damper position
+  Bypassklappe Status:
+    de: Bypassklappe Status
+    en: Bypass damper status
+  Summenstörmeldung:
+    de: Summenstörmeldung
+    en: Collective fault message
+  Temperatur Abluft:
+    de: Temperatur Abluft
+    en: Extract air temperature
+  Temperatur Zuluft:
+    de: Temperatur Zuluft
+    en: Supply air temperature
+  Drehzahl Zuluft:
+    de: Drehzahl Zuluft
+    en: Supply air fan speed
+  Drehzahl Abluft:
+    de: Drehzahl Abluft
+    en: Extract air fan speed
+  Fehler Erdwärmetauscher:
+    de: Fehler Erdwärmetauscher
+    en: Error geothermal heat exchanger
+  Fehler Bedieneinheit:
+    de: Fehler Bedieneinheit
+    en: Error control unit
+  Fehler Frostschutz NHR (Din3):
+    de: Fehler Frostschutz NHR (Din3)
+    en: Error frost protection post-heater (Din3)
+  Fehler Fortluftventilator:
+    de: Fehler Fortluftventilator
+    en: Error exhaust air fan
+  Fehler Zuluftventilator:
+    de: Fehler Zuluftventilator
+    en: Error supply air fan
+  Fehler Temperatur T1 (Außenluft):
+    de: Fehler Temperatur T1 (Außenluft)
+    en: Error temperature T1 (outdoor air)
+  Fehler Temperatur T2 (Fortluft):
+    de: Fehler Temperatur T2 (Fortluft)
+    en: Error temperature T2 (exhaust air)
+  Fehler Temperatur T3 (Abluft):
+    de: Fehler Temperatur T3 (Abluft)
+    en: Error temperature T3 (extract air)
+  Fehler Temperatur T4 (Zuluft):
+    de: Fehler Temperatur T4 (Zuluft)
+    en: Error temperature T4 (supply air)
+  Fehler Temperatur T5 (Vorheizregister):
+    de: Fehler Temperatur T5 (Vorheizregister)
+    en: Error temperature T5 (preheater)
+  Fehler Temperatur T6 (Zuluft extern):
+    de: Fehler Temperatur T6 (Zuluft extern)
+    en: Error temperature T6 (supply air external)
+  Fehler Temperatur T7 (Außenluft extern):
+    de: Fehler Temperatur T7 (Außenluft extern)
+    en: Error temperature T7 (outdoor air external)
+  Fehler Temperatur T8 (Raum extern):
+    de: Fehler Temperatur T8 (Raum extern)
+    en: Error temperature T8 (room external)
+  Fehler Ventilatoren Kommunikation:
+    de: Fehler Ventilatoren Kommunikation
+    en: Error fans communication
+  Fehler Niedrige Zulufttemperatur:
+    de: Fehler Niedrige Zulufttemperatur
+    en: Error low supply air temperature
+  Fehler Filtermeldung:
+    de: Fehler Filtermeldung
+    en: Error filter alert
+  Fehler Niedrige Vorheizregister Temperatur:
+    de: Fehler Niedrige Vorheizregister Temperatur
+    en: Error low preheater temperature
+  Fehler NHR Frostschutz:
+    de: Fehler NHR Frostschutz
+    en: Error post-heater frost protection
+  Fehler Modbus Sensoren:
+    de: Fehler Modbus Sensoren
+    en: Error Modbus sensors
+  Zeitprogramm Raumtemperatur Status:
+    de: Zeitprogramm Raumtemperatur Status
+    en: Time program room temperature status
+  Zeitprogramm Lüftungsstufe:
+    de: Zeitprogramm Lüftungsstufe
+    en: Time program ventilation level
+  Betriebsstunden Gesamt:
+    de: Betriebsstunden Gesamt
+    en: Operating hours total
+  Error modbus communication to external pressure sensor:
+    de: Fehler Modbus-Kommunikation zum externen Drucksensor
+    en: Error modbus communication to external pressure sensor
+  Low supply air duct pressure:
+    de: Niedriger Zuluft-Kanaldruck
+    en: Low supply air duct pressure
+  High supply air duct pressure:
+    de: Hoher Zuluft-Kanaldruck
+    en: High supply air duct pressure
+  Low extract air duct pressure:
+    de: Niedriger Abluft-Kanaldruck
+    en: Low extract air duct pressure
+  High extract air duct pressure:
+    de: Hoher Abluft-Kanaldruck
+    en: High extract air duct pressure
+  Z28 danger condensation:
+    de: Z28 Kondensationsgefahr
+    en: Z28 danger condensation
+  Z29 Airfilter SUP:
+    de: Z29 Luftfilter Zuluft
+    en: Z29 Airfilter SUP
+  Z30 Airfilter ETA:
+    de: Z30 Luftfilter Abluft
+    en: Z30 Airfilter ETA
+  Z31 External Preheater alarm:
+    de: Z31 Externer Vorheizregister-Alarm
+    en: Z31 External Preheater alarm
+  Z32 Door contact:
+    de: Z32 Türkontakt
+    en: Z32 Door contact
+  Sommernacht Kühlung Status:
+    de: Sommernacht Kühlung Status
+    en: Summer-night cooling status

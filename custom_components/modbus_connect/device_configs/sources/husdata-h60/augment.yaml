@@ -1,0 +1,38 @@
+# Augmentation policy for Husdata_H60. Pure modbus_local_gateway conversion — no grouping/patches.
+# Add an `ops:` list (and optional `device:` block) here to group or tune entities.
+
+# Primary source: Husdata — H1 Interface Developer’s Manual (Common-register ID-code table) (H1 manual fw 10.18 (© 2013–2014); H60 Modbus-TCP page retrieved 2026-07-11)
+#   https://husdata.se/wp-content/uploads/2015/11/H1-Manual-10.184.pdf
+#   Kind: official-manufacturer (husdata.se / Arandis AB)
+#   Local copy: support/devicedocs/husdata-h60/H1-Manual-10.184.pdf
+#   Checked against the device file: partial — the Common-register ID-code table matches the
+#     device file’s sensors (0001 Radiator return … 0009 Hot water; 0107/0111 setpoints) and its
+#     int16 ×0.1 scaling (type-0 ‘divide by 10’, two’s-complement); but the exact Modbus offsets
+#     (0,1,…,9,27) are assigned per heat-pump by H60 firmware, not enumerated in a static
+#     document
+#   Notes: The H1 developer’s manual is the register/ID-code reference the whole H-series (incl.
+#     H60) shares. Husdata exposes readable params as input registers (FC04, read-only) and
+#     writable ones as holding — matching this device file. The concrete address↔sensor mapping
+#     is shown per heat-pump model in the H60 web UI’s ‘Modbus’ column, so it varies by
+#     pump/firmware.
+
+# Where this device's registers come from; this file is applied to that import.
+source:
+  importer: modbus_local_gateway
+  file: "Husdata_H60.yaml"
+
+# Translations (en/de): shared cross-device vocabulary in
+# support/devicedocs/translations.yaml is applied automatically; the translations:
+# block below adds this device's own strings (each matched by any of a unit's language
+# values). The integration resolves against Home Assistant's language at load, falling back
+# to English then the source string.
+translations:
+  - {de: Warmwasser Ist-Temperatur, en: DHW Actual Temperature}
+  - {de: Warmwasser Soll-Temperatur, en: DHW Target Temperature}
+  - {de: Von den Erdsonden, en: From ground loops}
+  - {de: WP interner Wärmeträger-Rücklauf, en: HP Internal heat carrier return}
+  - {de: WP interner Wärmeträger-Vorlauf, en: HP internal heat supply forward}
+  - {de: Innentemperatur, en: Indoor Temperature}
+  - {de: Außentemperatur, en: Outdoor Temperature}
+  - {de: Zu den Erdsonden, en: To ground loops}
+  - {de: Vorlauf zur Fußbodenheizung, en: Water feed out to underfloor}

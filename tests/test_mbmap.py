@@ -1,12 +1,14 @@
 """mbmap register maps through the converter and the device schema."""
 
 import copy
+from pathlib import Path
 
 import pytest
 import yaml
 from homeassistant.components.sensor import DEVICE_CLASS_UNITS, SensorDeviceClass
 
-from custom_components.modbus_connect import codec, mbmap
+from custom_components.modbus_connect import codec
+from custom_components.modbus_connect.importers import augment, base, mbmap
 from custom_components.modbus_connect.loader import _UniqueKeyLoader
 from custom_components.modbus_connect.schema import parse_device
 from custom_components.modbus_connect.sensor import ModbusConnectTemplateSensor
@@ -21,9 +23,20 @@ def make(registers, **top):
 def convert(registers, **top):
     """Convert, and prove the result loads: render it and parse it like the loader."""
     conversion = mbmap.convert(make(registers, **top))
-    text = mbmap.render_yaml(conversion.data, ["a header", "", "second line"])
+    text = render(conversion)
     device = parse_device(yaml.load(text, Loader=_UniqueKeyLoader), conversion.filename)
     return conversion, device
+
+
+# No sources folders and no shared translations: the bare conversion.
+NO_SOURCES = augment.Sources(bundled=Path("/nonexistent/sources"))
+
+
+def render(conversion, source="maps/example/em-100.mbmap.json", **kwargs):
+    """The device file text, written the one way every import is written."""
+    return base.to_device_file(
+        conversion, mbmap.IMPORTER, source, sources=NO_SOURCES, **kwargs
+    ).text
 
 
 def entity_of(conversion, key):
@@ -71,10 +84,22 @@ def test_read_limit_defaults_to_the_formats_125_and_bad_values_are_ignored():
     assert conversion.connection == {}
 
 
-def test_rendered_header_is_a_comment_block():
-    text = mbmap.render_yaml({"device": {"manufacturer": "A"}}, ["one", "", "two"])
-    assert text.startswith("# one\n#\n# two\n\ndevice:\n")
-    assert mbmap.render_yaml({"a": 1}, []) == "a: 1\n"
+def test_rendered_file_starts_with_the_header_as_comments():
+    conversion, _ = convert([{"name": "A", "area": "holding", "address": 0, "type": "uint16"}])
+    text = render(conversion, header="one\n\ntwo")
+    assert text.startswith(f"{augment.SCHEMA_DIRECTIVE}\n# one\n#\n# two\n\n")
+    assert "\ndevice:\n  manufacturer: Example Corp\n" in text
+
+
+def test_filename_comes_from_the_path_in_the_library():
+    doc = make([{"name": "A", "area": "holding", "address": 0, "type": "uint16"}])
+    assert mbmap.convert(doc, "maps/acme/x-1.mbmap.json").filename == "mbmap-acme-x-1.yaml"
+    assert mbmap.filename_for("Some Map.json") == "mbmap-some-map.yaml"
+    assert mbmap.filename_for("") == "mbmap-device.yaml"
+    assert mbmap.IMPORTER.file_id("acme", "x-1.mbmap.json") == "maps/acme/x-1.mbmap.json"
+    assert mbmap.parse(b'{"mbmap": 2}') == {"mbmap": 2}
+    with pytest.raises(mbmap.MbmapError):
+        mbmap.parse(b"{not json")
 
 
 def test_address_base_and_string_addresses():
@@ -670,16 +695,16 @@ def test_user_choice_of_default_groups():
     conversion, _ = convert(big_map({"A": 60, "B": 60, "C": 60}))
     before = copy.deepcopy(conversion.data)
     assert conversion.default_groups == ["a"]
-    chosen = mbmap.with_default_groups(conversion, ["c", "a", "unknown"])
+    chosen = base.with_default_groups(conversion, ["c", "a", "unknown"])
     assert chosen["device"]["default_groups"] == ["a", "c"]
-    everything = mbmap.with_default_groups(conversion, ["a", "b", "c"])
+    everything = base.with_default_groups(conversion, ["a", "b", "c"])
     assert "default_groups" not in everything["device"]
     # nothing chosen keeps the converter's own choice
-    assert mbmap.with_default_groups(conversion, [])["device"]["default_groups"] == ["a"]
+    assert base.with_default_groups(conversion, [])["device"]["default_groups"] == ["a"]
     assert conversion.data == before  # the conversion itself is not changed
 
     ungrouped, _ = convert(big_map({None: 5}))
-    assert mbmap.with_default_groups(ungrouped, ["a"]) == ungrouped.data
+    assert base.with_default_groups(ungrouped, ["a"]) == ungrouped.data
 
 
 INDEX = {
@@ -722,14 +747,15 @@ def test_file_header_without_a_known_location():
         [{"name": "A", "area": "holding", "address": 0, "type": "uint16"}],
         revision=2, x_status="verified",
     )
-    lines = mbmap.file_header(conversion, "em-100.mbmap.json")
+    lines = base.file_header(conversion, mbmap.IMPORTER, "em-100.mbmap.json").split("\n")
     assert lines[0] == "Example Corp EM-100"
+    assert lines[2] == "Imported from the mbmap library (https://github.com/nobrega8/mbmap-library):"
     assert '  em-100.mbmap.json, revision 2, status "verified".' in lines
     assert "configuration directory." in lines
-    assert f"Do NOT move it into {mbmap.BUNDLED_DIR}" in lines
+    assert f"Do NOT move it into {base.BUNDLED_DIR}" in lines
     assert "Notes of the converter:" not in lines
     bare, _ = convert([{"name": "A", "area": "holding", "address": 0, "type": "uint16"}])
-    assert "  x.mbmap.json." in mbmap.file_header(bare, "x.mbmap.json")
+    assert "  x.mbmap.json." in base.file_header(bare, mbmap.IMPORTER, "x.mbmap.json")
 
 
 def test_text_of_a_map_cannot_leave_the_comment_header():
@@ -742,11 +768,41 @@ def test_text_of_a_map_cannot_leave_the_comment_header():
     assert conversion.manufacturer == "Acme device: {}"
     assert conversion.model == "M odel"
     assert conversion.problems[0].register == "Evil holding: x: {address: 1} y: 1 z: 2 tab"
-    rendered = mbmap.render_yaml(
-        conversion.data, [*mbmap.file_header(conversion, "x.mbmap.json"), "a\nb: 1"]
-    )
+    rendered = render(conversion)
     head = rendered.partition("\n\n")[0]
     assert all(line.startswith("#") for line in head.splitlines())
-    assert "# a b: 1" in head and "#   - 1 x has an address" in head
+    assert "#   - 1 x has an address" in head
     assert sorted(yaml.safe_load(rendered)) == ["device", "holding"]
     assert sorted(yaml.safe_load(rendered)["holding"]) == ["ok"]
+    # ... and a header someone passes in stays a comment too, whatever it holds
+    hostile = render(conversion, header="a\nb: 1\u2028c: 2\x85d: 3")
+    assert "\n# a\n# b: 1 c: 2 d: 3\n" in hostile
+    assert sorted(yaml.safe_load(hostile)) == ["device", "holding"]
+
+
+def test_odd_text_survives_the_writer():
+    """Names are untrusted: whatever a map calls a register or a table entry
+    must come back from the written file unchanged, never as YAML."""
+    names = ["? key", "= x", "<<", "~", "a: b", "- item", "'q'", '"d"', "#c", "@at", "100 %",
+             "yes", "null", "1e3", "x\\y", "[l]", "{m}", "*a", "&b", "!t", "|p", ">f", "`b", "%d"]
+    _, device = convert(
+        [{"name": name, "area": "holding", "address": i, "type": "uint16",
+          "enum": {"0": name, "1": f"{name} two"}} for i, name in enumerate(names)]
+    )
+    by_address = sorted(device.entities, key=lambda e: e.address)
+    assert [e.ha["name"] for e in by_address] == names
+    assert [e.value_map[0] for e in by_address] == names
+
+
+def test_a_paragraph_in_the_name_field_is_shortened():
+    long = "Motor phase order " + "0 no op " * 400
+    conversion, device = convert(
+        [{"name": long, "area": "holding", "address": 0, "type": "uint16"},
+         {"name": long, "area": "holding", "address": 1, "type": "uint16"}]
+    )
+    keys = sorted(conversion.data["holding"])
+    assert all(len(key) <= 70 for key in keys) and keys[1] == f"{keys[0]}_2"
+    names = [e.ha["name"] for e in device.entities]
+    assert 100 < len(names[0]) <= 120 and names[0].endswith("…") and names[1].endswith("… (2)")
+    assert conversion.notes[0].startswith("2 x has a name longer than 120 characters: shortened")
+    assert not conversion.problems[0].skipped

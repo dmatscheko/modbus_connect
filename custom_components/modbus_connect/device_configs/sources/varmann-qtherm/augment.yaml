@@ -1,0 +1,53 @@
+# Augmentation policy for Varmann Qtherm. Pure modbus_local_gateway conversion — no grouping/patches.
+# Add an `ops:` list (and optional `device:` block) here to group or tune entities.
+
+# Primary source: VARMANN — Exchange Protocol with convector control units (unversioned (firmware ≥ 1013; PDF metadata 2016–2019))
+#   https://www.varmann.ru/download/downloads_files/Exchange_Protocol_with_VARMANN_convector_control_units.pdf
+#   Kind: official-manufacturer (varmann.ru; Russian-language)
+#   Local copy: support/devicedocs/varmann-qtherm/Exchange_Protocol_with_VARMANN_convector_control_units.pdf
+#   Checked against the device file: verified — holding 0x00–0x17 map one-for-one (0x02 UstTmp
+#     ×10, 0x06 UstFan %, 0x13 I_Manual bit flags, 0x09 TmpOut ×10); FC03 read, FC06
+#     write-single, FC16 write-multiple; default slave 16
+#   Notes: The manufacturer document is Russian-language (VARMANN is a Russian brand). Note: the
+#     doc defines register 0x03 HeatChill as 1=heat / 2=cool / 3=heat+cool, whereas the device
+#     file maps 0=Heating / 1=Cooling / 2=Auto (shifted by −1).
+
+# Where this device's registers come from; this file is applied to that import.
+source:
+  importer: modbus_local_gateway
+  file: "Varmann Qtherm.yaml"
+
+# Translations (en/de): shared cross-device vocabulary in
+# support/devicedocs/translations.yaml is applied automatically; the translations:
+# block below adds this device's own strings (each matched by any of a unit's language
+# values). The integration resolves against Home Assistant's language at load, falling back
+# to English then the source string.
+translations:
+  - {de: Geschlossen, en: Closed}
+  - {de: Ventilator hoch, en: Fan High}
+  - {de: Ventilator niedrig, en: Fan Low}
+  - {de: Ventilator mittel, en: Fan Medium}
+  - {de: Offen, en: Open}
+  - {de: ADC-Wert, en: ADC value}
+  - {de: Alarmstatus, en: Alarm status}
+  - {de: Kühlventil, en: Cooling valve}
+  - {de: Kühlventilstatus, en: Cooling valve state}
+  - {de: DIP-Schalter 1, en: DIP Switch 1}
+  - {de: DIP-Schalter 2, en: DIP Switch 2}
+  - {de: Ventilatorstufe, en: Fan speed}
+  - {de: Heiz-/Kühlmodus, en: Heat/Chill Mode}
+  - {de: Heizventil, en: Heating valve}
+  - {de: Heizventilstatus, en: Heating valve state}
+  - {de: Eingangstemperatur, en: Incoming temperature}
+  - {de: Integrationszeit, en: Integration time}
+  - {de: LAN-Kommunikations-Timeout, en: LAN communication timeout}
+  - {de: Manuelle Steuerung, en: Manual control}
+  - {de: Motorstrom, en: Motor current}
+  - {de: Motor-Antriebsamplitude, en: Motor drive amplitude}
+  - {de: Motor-Antriebsfrequenz, en: Motor drive frequency}
+  - {de: Motornennstrom, en: Motor nominal current}
+  - {de: Betriebsmodus, en: Operating mode}
+  - {de: Regelungsprofil, en: Regulation profile}
+  - {de: Soll-Ventilatorstufe, en: Required Fan speed}
+  - {de: Slave-Adresse, en: Slave Address}
+  - {de: NTC-Temperatur, en: Temperature NTC}

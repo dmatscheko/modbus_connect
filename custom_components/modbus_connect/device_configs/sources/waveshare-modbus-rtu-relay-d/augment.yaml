@@ -1,0 +1,17 @@
+# Augmentation policy for Waveshare_RTU_Relay_D. Pure modbus_local_gateway conversion — no grouping/patches.
+# Add an `ops:` list (and optional `device:` block) here to group or tune entities.
+
+# Primary source: Waveshare Wiki — Modbus RTU Relay (D) (living wiki page (retrieved 2026-07-11))
+#   https://www.waveshare.com/wiki/Modbus_RTU_Relay_(D)
+#   Kind: official-manufacturer (Waveshare product wiki)
+#   Local copy: support/devicedocs/waveshare-modbus-rtu-relay-d/wiki.html
+#   Checked against the device file: verified — relays = coils 0x0000–0x0007 (FC01/FC05);
+#     digital inputs = discrete inputs 0x0000–0x0007 (FC02); software version = holding 0x8000
+#     (÷100)
+#   Notes: The (D) variant adds 8 opto-isolated digital inputs, exposed as discrete inputs. Full
+#     protocol documented inline on the wiki (no separate PDF).
+
+# Where this device's registers come from; this file is applied to that import.
+source:
+  importer: modbus_local_gateway
+  file: "Waveshare_RTU_Relay_D.yaml"

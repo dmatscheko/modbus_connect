@@ -1,0 +1,61 @@
+# Augmentation policy for SDM230. Pure modbus_local_gateway conversion — no grouping/patches.
+# Add an `ops:` list (and optional `device:` block) here to group or tune entities.
+
+# Primary source: Eastron SDM230-Modbus — Modbus Protocol Implementation (Eastron Europe (undated) + eastron.com.cn V1.2 + user manual V1.8)
+#   https://downloads.innon.com/hubfs/downloads.innon.com/Power%20Meters/SDM230-MOD-MID/Manuals/SDM230-PROTOCOL.pdf
+#   Kind: official-manufacturer (Eastron-authored; protocol PDFs are login-gated on eastron.* so the protocol copy is from a distributor mirror)
+#   Local copy: support/devicedocs/eastron-sdm230/eastroneurope-SDM230-Protocol.pdf
+#   Checked against the device file: verified — measurements = input float32 pairs from 0x0000
+#     (FC04, MSB-register first); config = holding (FC03 read / FC16 write): Node 0x14, Baud
+#     0x1C, energy 0x48–0x4E
+#   Notes: Eastron gates protocol PDFs behind login on its own sites, so the protocol copy is
+#     the genuine Eastron-branded doc mirrored by the Innon distributor; the official
+#     eastrongroup.com user manual (V1.8) is also included. Note: the device-file baud map
+#     (…5=1200 bps) matches the older eastron.com.cn V1.2 protocol; the newer Europe revision
+#     lists 3=19200/4=38400 instead — both protocol PDFs are in this folder.
+
+# Where this device's registers come from; this file is applied to that import.
+source:
+  importer: modbus_local_gateway
+  file: "SDM230.yaml"
+
+# Translations (en/de): shared cross-device vocabulary in
+# support/devicedocs/translations.yaml is applied automatically; the translations:
+# block below adds this device's own strings (each matched by any of a unit's language
+# values). The integration resolves against Home Assistant's language at load, falling back
+# to English then the source string.
+
+# Primary source: Eastron SDM230-Modbus — Modbus Protocol Implementation (Eastron Europe (undated) + eastron.com.cn V1.2 + user manual V1.8)
+#   https://downloads.innon.com/hubfs/downloads.innon.com/Power%20Meters/SDM230-MOD-MID/Manuals/SDM230-PROTOCOL.pdf
+#   Kind: official-manufacturer (Eastron-authored; protocol PDFs are login-gated on eastron.* so the protocol copy is from a distributor mirror)
+#   Local copy: support/devicedocs/eastron-sdm230/eastroneurope-SDM230-Protocol.pdf
+#   Checked against the device file: verified — measurements = input float32 pairs from 0x0000
+#     (FC04, MSB-register first); config = holding (FC03 read / FC16 write): Node 0x14, Baud
+#     0x1C, energy 0x48–0x4E
+#   Notes: Eastron gates protocol PDFs behind login on its own sites, so the protocol copy is
+#     the genuine Eastron-branded doc mirrored by the Innon distributor; the official
+#     eastrongroup.com user manual (V1.8) is also included. Note: the device-file baud map
+#     (…5=1200 bps) matches the older eastron.com.cn V1.2 protocol; the newer Europe revision
+#     lists 3=19200/4=38400 instead — both protocol PDFs are in this folder.
+
+# Where this device's registers come from; this file is applied to that import.
+source:
+  importer: modbus_local_gateway
+  file: "SDM230.yaml"
+
+translations:
+  - {de: Strombedarf, en: Current demand}
+  - {de: Aktueller Einspeiseleistungsbedarf des Systems, en: Current system export power demand}
+  - {de: Aktueller Bezugsleistungsbedarf des Systems, en: Current system import power demand}
+  - {de: Eingespeiste Wirkenergie, en: Export Active Energy}
+  - {de: Eingespeiste Blindenergie, en: Export Reactive Energy}
+  - {de: Bezogene Wirkenergie, en: Import Active Energy}
+  - {de: Bezogene Blindenergie, en: Import Reactive Energy}
+  - {de: Maximaler Strombedarf, en: Maximum current Demand}
+  - {de: Maximaler Einspeiseleistungsbedarf des Systems, en: Maximum system export power demand}
+  - {de: Maximaler Bezugsleistungsbedarf des Systems, en: Maximum system import power demand}
+  - {de: Maximaler Leistungsbedarf des Gesamtsystems, en: Maximum total system power demand}
+  - {de: Phasenwinkel, en: Phase Angle}
+  - {de: Gesamte Wirkenergie, en: Total Active Energy}
+  - {de: Gesamte Blindenergie, en: Total Reactive Energy}
+  - {de: Leistungsbedarf des Gesamtsystems, en: Total system power demand}

@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Device type",
-        "description": "Pick the device definition that matches your hardware and name the device. Your own YAML files in the `modbus_connect` folder of the Home Assistant configuration directory are listed too. The last entry of the list opens the online mbmap library, with register maps of many more devices to import.{failed}",
+        "description": "Pick the device definition that matches your hardware and name the device. Your own YAML files in the `modbus_connect` folder of the Home Assistant configuration directory are listed too. The last entries of the list import a device that is not listed: from the online mbmap library or from modbus_local_gateway - or build one from a sources folder of your own, if you have one.{failed}",
         "data": {
           "filename": "Device definition",
           "name": "Device name"
@@ -13,34 +13,38 @@
           "name": "Friendly name for this device. Leave empty to use manufacturer, model, and entity ID prefix from the device file."
         }
       },
-      "mbmap_vendor": {
-        "title": "mbmap library: manufacturer",
-        "description": "The [mbmap library]({url}) is an open collection of Modbus register maps: {maps} maps from {vendors} manufacturers. Pick the manufacturer of your device.\n\nThe list was just downloaded from the library. Nothing about your Home Assistant is sent there.",
+      "import_vendor": {
+        "title": "Import: manufacturer",
+        "description": "[{source}]({url}) lists {files} device descriptions from {vendors} manufacturers. Pick the manufacturer of your device.\n\nThe list was just downloaded. Nothing about your Home Assistant is sent there.",
         "data": {
           "vendor": "Manufacturer"
-        },
-        "data_description": {
-          "vendor": "The number is how many maps the library has for this manufacturer. Type to search."
         }
       },
-      "mbmap_model": {
-        "title": "mbmap library: model",
-        "description": "Pick the model from {vendor}. Its map is then downloaded and converted into a device file.\n\nEach entry shows the number of registers and the map's status in the library: **verified** = tested on a real device; **official** = written from the manufacturer's documentation, not tested; **unofficial** = taken from another catalogue, not checked.",
+      "import_file": {
+        "title": "Import: model",
+        "description": "Pick the model ({files} from [{source}]({url}); manufacturer: {vendor}). Its description is downloaded and converted in the next step; nothing is saved yet.",
         "data": {
-          "map": "Model"
+          "file": "Model"
         },
         "data_description": {
-          "map": "A map that covers a whole series is listed under the series name."
+          "file": "Where the source says so: the number of registers, and its status. `verified` was tested on a real device, `official` was written from the manufacturer's documentation, `unofficial` was taken from another catalogue."
         }
       },
-      "mbmap_import": {
-        "title": "mbmap library: import",
-        "description": "**{device}** was converted: {entities} entities from {registers} registers ({platforms}); {skipped} registers were left out. Status in the library: **{status}**.\n\n**Untested.** Check the values against the device before you rely on them, and check the device's manual before you write to it. A writable register for which the map gives no limits accepts whatever its data type can hold.\n\nNotes of the converter (in English):{notes}\n\n**Where the file is saved**\n\n`{path}`\n\nThis file is yours: you can edit it, and an update of the integration never touches it. **Do not move it into `{bundled_dir}`** — that folder is replaced on every update, and the file would be deleted. A file of the same name that already exists is kept as: {backup}",
+      "import_local": {
+        "title": "Build from your own sources",
+        "description": "Pick a folder of `{folder}` that holds a `device.yaml`. Its device file is built from it (with the folder's `augment.yaml`, if there is one, and the translations) in the next step; nothing is saved yet.",
+        "data": {
+          "slug": "Sources folder"
+        }
+      },
+      "import_save": {
+        "title": "Import: save the device file",
+        "description": "**{device}** - from {origin} (status: {status}).\n\n- Rules applied: {rules}\n- {entities} entities from {registers} registers ({platforms}); {skipped} left out.\n\n**Untested.** A file imported from another project has not been checked against the device here. Check the values before you rely on them, and read the device's manual before you write to it.\n\n**The device file is saved as** `{path}`\n\nIt is yours: edit it freely, an update of the integration never touches it. **Do not move it into `{bundled_dir}`** - that folder is replaced on every update, and the file would be deleted. A file of that name that already exists is kept as: {backup}\n\nNotes of the converter (the complete list is in the header of the saved file):{notes}",
         "data": {
           "groups": "Entity groups that start enabled"
         },
         "data_description": {
-          "groups": "A large map has too many registers to show them all. Each group has a switch on the device page, so this choice can be changed at any time. The number is the group's entities."
+          "groups": "A large device is split into groups. The others get a switch on the device page and can be turned on later."
         }
       },
       "connection_type": {
@@ -152,10 +156,10 @@
       "cannot_connect": "Failed to connect. Check host and port (or the serial port path), and make sure the gateway or adapter is reachable.",
       "device_no_answer": "The connection works, but no device answered under this Modbus device ID. Check the ID (and that the device is powered and wired).",
       "invalid_device_file": "This device file could not be loaded — it has an error below its manufacturer/model. See the note under the device list (or the logs) for the reason.",
-      "mbmap_unavailable": "The mbmap library could not be reached. Check that Home Assistant has internet access, then pick the entry again.",
-      "mbmap_download_failed": "This map could not be downloaded, or it does not match the library's list (the library may just have been updated). Try again in a moment.",
-      "mbmap_invalid": "This map could not be converted into a device file. The reason is in the Home Assistant log.",
-      "mbmap_save_failed": "The device file could not be written. Check that the `modbus_connect` folder in the Home Assistant configuration directory is writable."
+      "import_unavailable": "The source could not be reached. Check that Home Assistant has internet access, then pick the entry again.",
+      "import_download_failed": "This file could not be downloaded, or it does not match the source's list (the source may just have been updated). Try again in a moment.",
+      "import_invalid": "This could not be converted into a device file. The reason is in the Home Assistant log.",
+      "import_save_failed": "The device file could not be written. Check that the `modbus_connect` folder in the Home Assistant configuration directory is writable."
     },
     "abort": {
       "already_configured": "A device with this connection and Modbus device ID is already configured.",

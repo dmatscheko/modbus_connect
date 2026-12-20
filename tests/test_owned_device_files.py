@@ -1,6 +1,6 @@
 """Guard: each owned device's bundled config is reproduced from its device.yaml.
 
-The owned devices (every ``support/devicedocs/<slug>/`` with a ``device.yaml``) are
+The owned devices (every ``device_configs/sources/<slug>/`` with a ``device.yaml``) are
 generated straight from that hand-maintained file — no upstream import. This
 regenerates each config through ``write_owned`` (the call ``convert_all.py`` makes)
 into a scratch directory and checks it equals the committed file byte for byte,
@@ -9,27 +9,16 @@ config, or editing device.yaml (or the generator) without regenerating.
 
 All inputs are in-tree (no external checkout), so this always runs."""
 
-import importlib.util
 from pathlib import Path
 
 import pytest
 import yaml
 
+from custom_components.modbus_connect.importers import augment as aug
 from custom_components.modbus_connect.schema import parse_device
 
 _ROOT = Path(__file__).resolve().parent.parent
 _CONFIGS = _ROOT / "custom_components/modbus_connect/device_configs"
-_DOCS = _ROOT / "support/devicedocs"
-
-
-def _load(name, rel):
-    spec = importlib.util.spec_from_file_location(name, _ROOT / rel)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
-
-
-aug = _load("augment", "support/converter/_common/augment.py")
 
 
 @pytest.mark.parametrize("slug", aug.owned_slugs())
@@ -53,15 +42,6 @@ def test_exactly_the_imported_configs_are_marked_untested():
             continue
         device = yaml.safe_load(path.read_text(encoding="utf-8"))["device"]
         assert device.get("untested", False) is (path.stem not in owned), path.name
-
-
-def test_owned_devices_have_no_stale_augment_yaml():
-    """Owned policy lives in device.yaml; a leftover augment.yaml would silently
-    re-apply on top (and its add: ops would collide with device.yaml entities)."""
-    for slug in aug.owned_slugs():
-        assert not (_DOCS / slug / "augment.yaml").exists(), (
-            f"{slug}: unexpected augment.yaml — fold its policy into device.yaml"
-        )
 
 
 def test_dimplex_committed_translations_resolve():

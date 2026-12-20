@@ -1,0 +1,40 @@
+# Augmentation policy for MIC-2500TL-X. Pure modbus_local_gateway conversion — no grouping/patches.
+# Add an `ops:` list (and optional `device:` block) here to group or tune entities.
+
+# Primary source: Growatt Inverter Modbus RTU Protocol (a.k.a. Protocol II) (V1.24 (first release 2020-04-28))
+#   https://github.com/johanmeijer/grott/blob/master/documentatie/Growatt-Inverter-Modbus-RTU-Protocol-II-V1-24-English-new.pdf
+#   Kind: manufacturer-authored PDF, community-hosted (grott mirror; Growatt does not publish it publicly)
+#   Local copy: support/devicedocs/growatt-mic-2500tl-x/Growatt-Inverter-Modbus-RTU-Protocol-II-V1.24-English.pdf
+#   Checked against the device file: verified — 3000-range TL-X input group (3001 Ppv uint32,
+#     3023 Pac, 3025 Fac ×0.01Hz, 3049 Eac today, 3093 Temp)
+#   Notes: Growatt does not host the protocol PDF publicly; this is the widely-referenced
+#     verbatim mirror in the grott project, carrying Growatt’s letterhead on every page.
+#     Big-endian / high-word-first; FC03 read holding, FC04 read input, FC06 write single, FC16
+#     write multiple. Single-phase string inverter (no storage registers).
+
+# Where this device's registers come from; this file is applied to that import.
+source:
+  importer: modbus_local_gateway
+  file: "MIC-2500TL-X.yaml"
+
+# ops: correct a few malformed source labels (typos / stray characters) before
+# translation, via `set` on the affected register.
+ops:
+# fix: 'cLocalAnti BackflowDerate' -> 'cLocalAntiBackflowDerate' (Stray space inside the derating-code token; sibling tokens (cParallelAntiBackflowDerate) have no space)
+- set:
+    map:
+      14: cLocalAntiBackflowDerate
+  where:
+    key: DeratingMode
+# fix: 'PV1Energy today' -> 'PV1 Energy today'
+- set:
+    ha:
+      name: PV1 Energy today
+  where:
+    key: Epv1_today
+# fix: 'PV2Energy today' -> 'PV2 Energy today'
+- set:
+    ha:
+      name: PV2 Energy today
+  where:
+    key: Epv2_today
