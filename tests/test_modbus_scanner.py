@@ -2088,3 +2088,12 @@ def test_a_duplicate_key_is_refused_as_in_home_assistant():
             "device: {manufacturer: A, model: B}\nholding:\n"
             "  x: {address: 1, ha: {platform: sensor}}\n"
             "  x: {address: 2, ha: {platform: sensor}}\n", "dup.yaml")
+
+
+def test_device_option_starts_at_the_file_and_keeps_the_page_size(monkeypatch):
+    served = []
+    monkeypatch.setattr(scanner, "serve", lambda sc, *args, **kwargs: served.append(sc))
+    scanner.main(["--device", "pichler-lg350-lg450", "--table", "input", "--no-open"])
+    (sc,) = served
+    assert sc.start == sc.device_summary()["tables"]["input"]["min"]
+    assert sc.count == sc.page_size == 64

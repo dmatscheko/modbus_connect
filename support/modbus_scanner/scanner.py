@@ -2458,11 +2458,13 @@ def main(argv: list[str] | None = None) -> int:
             summary = scanner.load_device(path.read_text(encoding="utf-8"), path.name)
         except (OSError, DeviceSchemaError, yaml.YAMLError) as exc:
             sys.exit(f"--device {args.device}: {exc}")
-        # fit the initial range to what the file maps on the chosen table, if any
+        # start at what the file maps on the chosen table, if any (Count is rows per page:
+        # a file that spans thousands of addresses must not make a page of them all)
         tbl = (summary or {}).get("tables", {}).get(args.table)
         if tbl:
             scanner.reconfigure(table=args.table, start=tbl["min"],
-                                count=tbl["max"] - tbl["min"] + 1, max_read=args.max_read)
+                                count=min(args.count, tbl["max"] - tbl["min"] + 1),
+                                max_read=args.max_read, page_size=args.count)
         print(f"loaded device file {path.name}: {summary and summary.get('model')}")
     serve(scanner, args.web_host, args.web_port, open_browser=not args.no_open)
     return 0
