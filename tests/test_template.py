@@ -938,6 +938,46 @@ async def test_action_template_reads_its_registers_again_before_writing(hass, mo
     assert len(client.written) == 1
 
 
+async def test_action_template_reread_reaches_the_entities_on_the_next_poll(hass, monkeypatch):
+    doc = yaml.safe_load(SCALED_YAML)
+    for key in ("limit_raw", "limit_sf"):
+        doc["holding"][key]["scan_interval"] = 300
+    device = parse_device(doc, "scaled.yaml")
+    client = FakeClient({0: 150, 1: 0xFFFF})
+    coordinator = await make_coordinator(hass, device, client, monkeypatch, FakeTime())
+    await coordinator.async_refresh()
+    number = make_entity(hass, ModbusConnectTemplateNumber, coordinator,
+                         template_def(device, "limit"))
+    client.values[("holding", 1)] = 0xFFFE
+    await number.async_set_native_value(20.5)
+    # the exponent is not due for minutes, and is polled again all the same
+    await coordinator.async_refresh()
+    assert coordinator.data["limit_sf"] == -2
+    assert number.native_value == 20.5
+
+
+async def test_action_template_does_not_see_an_optimistic_default(hass, monkeypatch):
+    """The entity shows the default, but a write is never computed from it."""
+    doc = yaml.safe_load(SCALED_YAML)
+    doc["holding"]["limit_sf"] = {
+        "address": 1, "map": {1: "one"}, "optimistic_default": "one",
+        "ha": {"platform": "select"},
+    }
+    doc["template"]["limit"]["state"] = "{{ limit_raw }}"
+    doc["template"]["limit"]["set_value"]["value"] = "{{ 7 if limit_sf == 'one' else none }}"
+    device = parse_device(doc, "scaled.yaml")
+    client = FakeClient({0: 150, 1: 99})  # 99 is not in the map
+    coordinator = await make_coordinator(hass, device, client, monkeypatch, FakeTime())
+    await coordinator.async_refresh()
+    assert coordinator.data["limit_sf"] == "one"
+    number = make_entity(hass, ModbusConnectTemplateNumber, coordinator,
+                         template_def(device, "limit"))
+    with pytest.raises(ServiceValidationError) as err:
+        await number.async_set_native_value(1)
+    assert err.value.translation_key == "no_value"
+    assert client.written == []
+
+
 async def test_action_template_without_registers_reads_nothing(hass, monkeypatch):
     doc = yaml.safe_load(SCALED_YAML)
     doc["template"]["limit"]["set_value"]["value"] = "{{ value * 2 }}"

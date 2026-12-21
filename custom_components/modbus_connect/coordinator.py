@@ -747,7 +747,14 @@ class ModbusConnectCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         _LOGGER.debug("%s: pre-write read of %s failed: %s", self.name, name, err)
                         data[name] = None
                     else:
+                        # Not the optimistic default: what is written must
+                        # come from what the device holds, not from a guess.
                         data[name] = self._decode(defn)
+                        # The entities show the value of the last poll until
+                        # theirs comes round (possibly minutes): make it due,
+                        # so the next refresh brings them what was just read.
+                        if name in self._next_due:
+                            self._next_due[name] = 0.0
         return self.render(source, {**data, **variables})
 
     def _render_info(self, source: str | None) -> str | None:
