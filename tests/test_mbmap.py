@@ -664,6 +664,15 @@ def test_read_alone_and_read_group_become_block_boundaries():
     assert device.boundaries
 
 
+def test_register_named_like_a_template_name_gets_another_key():
+    conversion, device = convert(
+        [{"name": name, "area": "holding", "address": i, "type": "uint16"}
+         for i, name in enumerate(["Value", "Values", "Key", "Plain"])]
+    )
+    assert [d.key for d in device.entities] == ["value_value", "values_value", "key_value", "plain"]
+    assert entity_of(conversion, "value_value")["ha"]["name"] == "Value"
+
+
 def test_names_and_keys_are_made_unique():
     conversion, _ = convert(
         [

@@ -20,6 +20,7 @@ from typing import Any
 
 import yaml
 
+from ..models import RESERVED_ENTITY_KEYS
 from .base import Conversion, ConvertError, Importer, Problem, one_line, slug
 
 _LOGGER = logging.getLogger(__name__)
@@ -398,12 +399,15 @@ def convert_device(doc: dict[str, Any], filename: str) -> dict[str, Any]:
             if not isinstance(old, dict):
                 warn(filename, f"{key}: not a mapping, skipped")
                 continue
-            if key in seen:
+            if key in seen or key in RESERVED_ENTITY_KEYS:
                 renamed = f"{key}_{new_section}"
                 while renamed in seen:
                     renamed += "_"
-                warn(filename, f"{key}: duplicate entity key across sections, "
-                               f"renamed to {renamed}")
+                reason = (
+                    "duplicate entity key across sections" if key in seen
+                    else "a name templates use themselves"
+                )
+                warn(filename, f"{key}: {reason}, renamed to {renamed}")
                 key = renamed
             seen.add(key)
             try:

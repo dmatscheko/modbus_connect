@@ -468,6 +468,19 @@ def test_read_modify_write_needs_mask():
 NUMBER = {"platform": "number", "min": 0, "max": 100}
 
 
+@pytest.mark.parametrize("key", ["values", "key", "value"])
+def test_entity_key_that_templates_could_not_see_is_refused(key):
+    with pytest.raises(DeviceSchemaError, match=f"entity '{key}' in 'holding:' needs another key"):
+        parse_device(doc(**{key: {"address": 1, "ha": {"platform": "sensor"}}}), "t.yaml")
+    # a template entity is no variable, so it may have the name
+    data = {
+        **DEVICE,
+        "holding": {"t": {"address": 0, "internal": True}},
+        "template": {key: {"state": "{{ t }}", "ha": {"platform": "sensor"}}},
+    }
+    assert parse_device(data, "t.yaml").templates[0].key == key
+
+
 def test_number_on_a_coil_is_refused():
     with pytest.raises(DeviceSchemaError, match="a number needs a register, not a coil"):
         parse_device(doc("coil", x={"address": 1, "ha": NUMBER}), "t.yaml")

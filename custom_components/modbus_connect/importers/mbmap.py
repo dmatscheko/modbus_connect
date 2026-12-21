@@ -43,7 +43,7 @@ import re
 from collections import Counter
 from typing import Any
 
-from ..models import fits_float, int_range
+from ..models import RESERVED_ENTITY_KEYS, fits_float, int_range
 from .augment import COMMENTS, DISABLED
 from .base import (
     CatalogEntry,
@@ -104,8 +104,8 @@ _COMMAND_NAME = re.compile(
 _SECRET_NAME = re.compile(r"password|passwd|passphrase|\bpin\b|secret", re.IGNORECASE)
 
 # Names a template may not shadow (the keys are template variables).
-_RESERVED_KEYS = frozenset(
-    {"values", "key", "none", "true", "false", "and", "or", "not", "if", "else", "in",
+_RESERVED_KEYS = RESERVED_ENTITY_KEYS | frozenset(
+    {"none", "true", "false", "and", "or", "not", "if", "else", "in",
      "is", "for", "now", "utcnow", "states", "range", "namespace"}
 )
 

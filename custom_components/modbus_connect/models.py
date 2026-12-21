@@ -64,6 +64,12 @@ TYPE_TIME = "time"
 TYPE_BOOL = "bool"
 FLOAT_TYPES = frozenset({"float16", "float32", "float64"})
 SIGNED_TYPES = frozenset({"int8", "int16", "int32", "int64"})
+# Entity keys are variables in the file's templates, and these three names are
+# taken there: ``values`` (all values by key) and ``key()`` (the raw value
+# behind a label) in every template, ``value`` (what the UI sent) in an
+# action's value template. An entity of that name could not be seen.
+RESERVED_ENTITY_KEYS = frozenset({"values", "key", "value"})
+
 UNSIGNED_INT_TYPES = frozenset(TYPE_BITS) - FLOAT_TYPES - SIGNED_TYPES
 
 # Entity platforms

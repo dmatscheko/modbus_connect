@@ -50,6 +50,7 @@ from .models import (
     DEFAULT_MAX_READ,
     FLOAT_TYPES,
     PLATFORMS,
+    RESERVED_ENTITY_KEYS,
     SIGNED_TYPES,
     SWAP_MODES,
     TABLES,
@@ -540,6 +541,12 @@ def _parse_sections(ctx: _Ctx, data: dict[str, Any]) -> list[EntityDef]:
             raise ctx.fail(f"'{section}:' must be a mapping of entity definitions")
         for key, raw in block.items():
             key = str(key)
+            if key in RESERVED_ENTITY_KEYS:
+                raise ctx.fail(
+                    f"entity '{key}' in '{section}:' needs another key: '{key}' is a "
+                    "name templates use themselves ('values', 'key()' and the 'value' "
+                    "of an action), so the entity could not be seen there"
+                )
             if key in section_of:
                 raise ctx.fail(
                     f"entity '{key}' is defined in both '{section_of[key]}:' and "

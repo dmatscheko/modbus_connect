@@ -650,7 +650,9 @@ Composite entities built from the device's values with real Home Assistant
 Jinja templates.
 
 - Every entity key of the device file is available as a plain variable (and
-  via the `values` dict). All normal HA template functions work too.
+  via the `values` dict). All normal HA template functions work too. Because
+  of that an entity cannot have the key `values`, `key` or `value`: templates
+  use these names themselves.
 - **`key('some_entity')`** is one extra helper: it returns the raw register
   value behind a mapped entity's current option (its `map:` key) instead of
   the decoded label. `key('operating_mode') == 0` is a stable,

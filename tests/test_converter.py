@@ -181,6 +181,25 @@ def test_each_section_is_prefixed_with_its_comment():
         assert lines[i - 1] == f"# {SECTION_COMMENTS[section]}"
 
 
+def test_key_that_templates_use_themselves_is_renamed():
+    old = {
+        "device": {"manufacturer": "Acme", "model": "X1"},
+        "read_write_word": {"value": {"address": 1}, "key": {"address": 2}},
+        "read_only_word": {"values": {"address": 3}, "plain": {"address": 4}},
+    }
+    notes = []
+    token = _mlg._NOTES.set(notes)
+    try:
+        converted = convert_device(old, "old.yaml")
+    finally:
+        _mlg._NOTES.reset(token)
+    assert list(converted["holding"]) == ["value_holding", "key_holding"]
+    assert list(converted["input"]) == ["values_input", "plain"]
+    assert any("value: a name templates use themselves, renamed to value_holding" in n
+               for n in notes)
+    assert len(parse_device(converted, "old.yaml").entities) == 4
+
+
 def test_writable_bit_field_is_written_read_modify_write():
     """The old integration merges a bit field into the register's other bits."""
     old = {
