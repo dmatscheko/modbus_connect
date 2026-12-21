@@ -342,6 +342,12 @@ async def test_invalid_device_file_reported_in_flow(hass: HomeAssistant) -> None
     note = result["description_placeholders"]["failed"]
     assert "broken.yaml" in note
     assert "device.model" in note  # the actual reason, not just the name
+    assert "**Invalid device files:**" in note
+    hass.config.language = "de"
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_USER}
+    )
+    assert "**Ungültige Gerätedateien:**" in result["description_placeholders"]["failed"]
 
 
 async def test_selecting_invalid_device_file_shows_error(hass: HomeAssistant, caplog) -> None:

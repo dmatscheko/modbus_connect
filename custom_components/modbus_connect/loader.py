@@ -17,7 +17,7 @@ from homeassistant.core import HomeAssistant
 
 from .const import USER_CONFIG_DIR
 from .models import DeviceDef, display_model
-from .schema import DeviceSchemaError, parse_device
+from .schema import DeviceSchemaError, make_localizer, parse_device
 
 # The libyaml-backed loader is ~7x faster than the pure-Python one; parsing all
 # built-in device files drops from ~200 ms to ~30 ms. Fall back when the C
@@ -110,6 +110,52 @@ def _read_device_head(path: Path) -> str:
     return "".join(lines)
 
 
+def _model_translations(path: Path, model: str) -> dict[str, dict[str, str]]:
+    """The entry of the file's ``translations:`` for its model, if it has one.
+
+    Read like the head: the lines are only looked through, and nothing but the
+    one entry is parsed as YAML (a catalog can have hundreds)."""
+    entry: list[str] = []
+    indent: int | None = None
+    inside = False
+    with path.open(encoding="utf-8") as fh:
+        for line in fh:
+            if not inside:
+                inside = line.startswith("translations:")
+                continue
+            text = line.strip()
+            if not text or text.startswith("#"):
+                continue
+            depth = len(line) - len(line.lstrip())
+            if depth == 0:
+                break
+            indent = depth if indent is None else indent
+            if depth <= indent:
+                if entry:
+                    break
+                if model not in line:
+                    continue
+                found = _parsed_entry([line])
+                # The key alone ("Model:") or with its texts ("Model: {en: ...}").
+                if found is None or model in found:
+                    entry.append(line)
+            elif entry:
+                entry.append(line)
+    texts = (_parsed_entry(entry) or {}).get(model)
+    if not isinstance(texts, dict):
+        return {}
+    return {model: {k: v for k, v in texts.items() if isinstance(k, str) and isinstance(v, str)}}
+
+
+def _parsed_entry(lines: list[str]) -> dict[Any, Any] | None:
+    """The lines as a YAML mapping, or None if they are not one on their own."""
+    try:
+        data = yaml.load("".join(lines), Loader=_UniqueKeyLoader)
+    except yaml.YAMLError:
+        return None
+    return data if isinstance(data, dict) else None
+
+
 def device_source(path: Path) -> dict[str, Any]:
     """``device.source`` of a device file: what an import says it was made from.
     Empty for a file without it, and for one that cannot be read."""
@@ -125,23 +171,33 @@ def device_source(path: Path) -> dict[str, Any]:
 def _device_label(path: Path, filename: str, language: str = "en") -> tuple[str, str, bool]:
     """``(manufacturer, model, untested)`` read from just the ``device:`` block — no entity
     parse, no schema validation (that happens on selection via async_load_device).
-    The model of a file that declares itself ``untested`` says so (display_model).
-    Raises DeviceSchemaError if the block is unreadable or lacks either field.
+    The model is in ``language`` if the file translates it, and says so if the
+    file declares itself ``untested`` (display_model).
+    Raises DeviceSchemaError if the block is unreadable, or lacks either field or
+    has something other than a text there (the file would fail when selected).
     """
     try:
         data = yaml.load(_read_device_head(path), Loader=_UniqueKeyLoader) or {}
+        # A file that is not a mapping at all (plain text, a list) has no device block.
+        device = data.get("device") if isinstance(data, dict) else None
+        if not isinstance(device, dict) or not all(
+            isinstance(device.get(field), str) and device[field]
+            for field in ("manufacturer", "model")
+        ):
+            raise DeviceSchemaError(
+                f"{filename}: device.manufacturer and device.model are required, "
+                "each a text (in quotes if it is a number)"
+            )
+        model = make_localizer(_model_translations(path, device["model"]), language)(
+            device["model"]
+        )
     except yaml.YAMLError as err:
         raise DeviceSchemaError(f"{filename}: invalid YAML: {' '.join(str(err).split())}") from err
     except (OSError, UnicodeDecodeError) as err:
         # One unreadable user file must not take the whole picker down.
         raise DeviceSchemaError(f"{filename}: cannot read: {err}") from err
-    # A file that is not a mapping at all (plain text, a list) has no device block.
-    device = data.get("device") if isinstance(data, dict) else None
-    if not isinstance(device, dict) or not device.get("manufacturer") or not device.get("model"):
-        raise DeviceSchemaError(f"{filename}: device.manufacturer and device.model are required")
     untested = device.get("untested") is True
-    model = display_model(str(device["model"]), untested, language)
-    return str(device["manufacturer"]), model, untested
+    return device["manufacturer"], display_model(model, untested, language), untested
 
 
 def _list_all(hass: HomeAssistant) -> tuple[dict[str, tuple[str, str, bool]], dict[str, str]]:

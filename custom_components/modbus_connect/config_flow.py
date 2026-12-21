@@ -221,6 +221,11 @@ _SOURCE_VERSION = {
         "Sie lässt sich deshalb nicht mit der jetzt angebotenen{now} vergleichen.",
     },
 }
+_INVALID_FILES = {
+    "en": "Invalid device files:",
+    "de": "Ungültige Gerätedateien:",
+}
+
 _REVISION = {
     "en": ("revision {n}", "another version"),
     "de": ("Revision {n}", "einer anderen Version"),
@@ -401,11 +406,14 @@ class ModbusConnectConfigFlow(ConfigFlow, domain=DOMAIN):
 
     @property
     def _failed_note(self) -> str:
-        """Markdown note listing skipped device files; "" when all loaded."""
+        """Markdown note listing the invalid device files, those left out of the
+        list and a picked one; "" when there are none."""
         if not self._load_errors:
             return ""
         lines = "\n".join(f"- {error}" for error in self._load_errors.values())
-        return f"\n\n**Skipped invalid device files:**\n{lines}"
+        language = base_language(self.hass.config.language)
+        heading = _INVALID_FILES.get(language, _INVALID_FILES["en"])
+        return f"\n\n**{heading}**\n{lines}"
 
     @property
     def _title(self) -> str:

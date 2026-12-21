@@ -7,11 +7,13 @@ from homeassistant.core import HomeAssistant
 
 from custom_components.modbus_connect.loader import (
     BUILTIN_DIR,
+    _device_label,
     _load_file,
     async_list_devices,
     async_load_device,
     device_source,
 )
+from custom_components.modbus_connect.models import display_model
 from custom_components.modbus_connect.schema import DeviceSchemaError
 
 BUNDLED = sorted(BUILTIN_DIR.glob("*.yaml"))
@@ -40,6 +42,51 @@ def user_dir(hass: HomeAssistant) -> Path:
     directory = Path(hass.config.config_dir) / "modbus_connect"
     directory.mkdir(parents=True, exist_ok=True)
     return directory
+
+
+@pytest.mark.parametrize("path", BUNDLED, ids=[p.name for p in BUNDLED])
+def test_picker_shows_the_model_the_loaded_file_has(path: Path) -> None:
+    """Read from the device block and one line of the catalog, but the same text."""
+    for language in ("en", "de", "de-CH"):
+        device = _load_file(path, path.name, language)
+        assert _device_label(path, path.name, language) == (
+            device.manufacturer, display_model(device.model, device.untested, language),
+            device.untested,
+        )
+
+
+@pytest.mark.parametrize(
+    "catalog",
+    [
+        "translations:\n  Pumpe 1: {en: Pump 1}\n",
+        "translations:\n    # note\n\n    Pumpe 12: {en: no}\n    'Pumpe 1':\n        en: Pump 1\n"
+        "    Other: {en: Pumpe 1}\n",
+        "translations:\n  Not Pumpe 1:\n    en: X\n  Pumpe 1:\n    de: Pumpe 1\n    en: Pump 1\n",
+    ],
+)
+def test_picker_finds_the_model_in_a_hand_written_catalog(tmp_path: Path, catalog: str) -> None:
+    path = tmp_path / "x.yaml"
+    head = "device: {manufacturer: Acme, model: Pumpe 1}\nholding:\n  t: {address: 0}\n"
+    path.write_text(head + catalog, encoding="utf-8")
+    assert _device_label(path, "x.yaml", "en") == ("Acme", "Pump 1", False)
+    path.write_text(catalog + head, encoding="utf-8")
+    assert _device_label(path, "x.yaml", "en") == ("Acme", "Pump 1", False)
+    # no translation for it, or a broken one: the model as written
+    path.write_text(head + "translations:\n  Pumpe 1: [\n", encoding="utf-8")
+    assert _device_label(path, "x.yaml", "en") == ("Acme", "Pumpe 1", False)
+
+
+@pytest.mark.parametrize("field", ["model: 3000", "model: [a]", "model: ''"])
+async def test_picker_does_not_list_a_model_that_is_no_text(
+    hass: HomeAssistant, field: str
+) -> None:
+    (user_dir(hass) / "number.yaml").write_text(
+        f"device:\n  manufacturer: Acme\n  {field}\nholding:\n  t: {{address: 0}}\n",
+        encoding="utf-8",
+    )
+    devices, errors = await async_list_devices(hass)
+    assert "number.yaml" not in devices
+    assert "in quotes" in errors["number.yaml"]
 
 
 async def test_missing_file(hass: HomeAssistant) -> None:

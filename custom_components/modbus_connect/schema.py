@@ -254,7 +254,7 @@ def _parse_translations(ctx: _Ctx, raw: Any) -> dict[str, dict[str, str]]:
     return out
 
 
-def _make_localizer(
+def make_localizer(
     catalog: dict[str, dict[str, str]], language: str
 ) -> Callable[[str], str]:
     """Build the source-string -> translation function for ``language``.
@@ -319,7 +319,7 @@ def _parse_device(ctx: _Ctx, data: Any, language: str) -> DeviceDef:
         )
 
     catalog = _parse_translations(ctx, data.get("translations"))
-    ctx.localize = _make_localizer(catalog, language)
+    ctx.localize = make_localizer(catalog, language)
 
     device = data.get("device")
     if not isinstance(device, dict):
