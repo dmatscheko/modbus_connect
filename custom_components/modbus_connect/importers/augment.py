@@ -401,15 +401,24 @@ def _apply_op(ir: dict[str, Any], op: dict[str, Any]) -> bool:
         _apply_add(ir, op["add"])
         return True
 
-    where = op.get("where")
-    # tolerate the nested form `{remove: {where: {...}}}` (as written in the DSL docs)
-    # so a mislaid `where` never silently degrades into "match everything".
-    if where is None and isinstance(op.get("remove"), dict):
-        where = op["remove"].get("where")
-    matched = [(s, e) for s, e in _iter(ir) if _match(s, e, where)]
     if not verbs:
         raise ValueError(f"augment op has no known verb (add/remove/set/unset/group/tag/untag): {op!r}")
     verb = verbs[0]
+    where = op.get("where")
+    # A mislaid or misspelled `where` must not silently degrade into "match
+    # everything": the nested form `{remove: {where: {...}}}` (as written in the
+    # DSL docs) is taken for what it means, anything else is refused.
+    mislaid = set(op) - {verb, "where"}
+    if isinstance(op.get("remove"), dict):
+        mislaid |= set(op["remove"]) - {"where"}
+        if where is None:
+            where = op["remove"].get("where")
+    if mislaid:
+        raise ValueError(
+            f"augment op has unknown keys {sorted(mislaid, key=str)}; entities are "
+            f"selected with 'where': {op!r}"
+        )
+    matched = [(s, e) for s, e in _iter(ir) if _match(s, e, where)]
     for section, entity in matched:
         if verb == "remove":
             ir[section].remove(entity)

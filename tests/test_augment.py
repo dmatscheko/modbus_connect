@@ -468,6 +468,21 @@ def test_rules_do_not_see_disabled_entities():
     assert "#   cmd:" in aug.emit(ir)
 
 
+@pytest.mark.parametrize(
+    "op",
+    [
+        {"set": {"groups": ["x"]}, "were": {"key": "solar_pump"}},
+        {"remove": {"key": "solar_pump"}},
+        {"remove": {"where": {"key": "solar_pump"}, "table": "holding"}},
+    ],
+)
+def test_a_misplaced_selector_is_refused_and_not_taken_for_every_entity(op):
+    ir = _ir()
+    with pytest.raises(ValueError, match="where"):
+        aug.apply(ir, {"ops": [op]})
+    assert len(_by_key(ir)) == 3
+
+
 def test_a_users_folder_wins_over_a_bundled_one_for_the_same_import(tmp_path):
     rules = "source: {importer: mbmap, file: x.json}\n"
     for root, slug in (("bundled", "acme-x"), ("user", "my-x")):
