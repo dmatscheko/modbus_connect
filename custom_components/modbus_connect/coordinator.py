@@ -1307,10 +1307,11 @@ class ModbusConnectCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 raise WriteError(
                     f"{defn.key}: write_value template rendered to nothing"
                 )
-        masked = defn.mask is not None and defn.read_modify_write
-        current = await self._read_before_write(defn, required=masked)
+        # A mask, or a type narrower than the register: merged into its other bits.
+        merged = defn.read_modify_write
+        current = await self._read_before_write(defn, required=merged)
         payload = codec.encode(
-            defn, value, current_raw=int(current[0]) if masked and current else None
+            defn, value, current_raw=int(current[0]) if merged and current else None
         )
         if current is not None and defn.skips_unchanged_writes and (
             bool(payload) == bool(current[0])
@@ -1337,7 +1338,7 @@ class ModbusConnectCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     ) -> list[int] | list[bool] | None:
         """The register's current content ahead of a write (lock held), or None.
 
-        Needed by a masked read-modify-write (``required``: a failed read fails
+        Needed by a read-modify-write (``required``: a failed read fails
         the write) and by the unchanged-write check (best effort: a failed read
         just means the write goes ahead).
         """

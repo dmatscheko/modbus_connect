@@ -462,6 +462,41 @@ def test_read_modify_write_needs_mask():
         )
 
 
+NUMBER = {"platform": "number", "min": 0, "max": 100}
+
+
+@pytest.mark.parametrize(
+    ("entity", "merged"),
+    [
+        # read as a part of the register, written as that part
+        ({"type": "uint8", "ha": NUMBER}, True),
+        ({"type": "int8", "ha": NUMBER}, True),
+        ({"type": "bit", "ha": {"platform": "switch"}}, True),
+        ({"type": "uint8", "internal": True}, True),  # may be the target of an action
+        # stated: the whole register is written, 0 around the value
+        ({"type": "uint8", "read_modify_write": False, "ha": NUMBER}, False),
+        ({"type": "uint8", "read_modify_write": True, "ha": {"platform": "button"},
+          "write_value": 1}, True),
+        # never read, so there is nothing to merge into
+        ({"type": "uint8", "static_value": 0, "ha": NUMBER}, False),
+        ({"type": "uint8", "write_value": 1, "ha": {"platform": "button"}}, False),
+        # nothing is written
+        ({"type": "uint8", "ha": {"platform": "sensor"}}, False),
+        # a whole register, and several values in several registers
+        ({"ha": NUMBER}, False),
+        ({"type": "uint8", "sum_scale": [1, 256, 65536], "ha": {"platform": "sensor"}}, False),
+    ],
+)
+def test_narrow_type_is_merged_into_its_register(entity, merged):
+    dev = parse_device(doc(x={"address": 1, **entity}), "t.yaml")
+    assert dev.entities[0].read_modify_write is merged
+
+
+def test_narrow_type_in_a_read_only_table_is_not_merged():
+    dev = parse_device(doc("input", x={"address": 1, "type": "uint8", "internal": True}), "t.yaml")
+    assert dev.entities[0].read_modify_write is False
+
+
 def test_read_register_parsed():
     dev = parse_device(
         doc(x={"address": 36, "read_register": "{{ y }}",

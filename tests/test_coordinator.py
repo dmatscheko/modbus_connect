@@ -736,6 +736,28 @@ async def test_masked_write_read_modify_write(hass, monkeypatch):
     assert client.written == [(0, [0x0A3F])]  # nothing written twice
 
 
+async def test_narrow_type_write_keeps_the_other_byte(hass, monkeypatch):
+    from homeassistant.exceptions import HomeAssistantError
+
+    client = FakeClient({0: 0xAB05})
+    defn = EntityDef(
+        key="level", platform="number", address=0, type="uint8", read_modify_write=True,
+        ha={"native_min_value": 0, "native_max_value": 255},
+    )
+    coordinator = await make_coordinator(hass, make_device(defn), client, monkeypatch, FakeTime())
+    await coordinator.async_refresh()
+    assert coordinator.data["level"] == 5
+
+    await coordinator.async_write(defn, 7)
+    assert client.written == [(0, [0xAB07])]  # the high byte is not written as 0
+    assert coordinator.data["level"] == 7
+
+    client.fail_addresses = {0}  # without the register's content nothing is written
+    with pytest.raises(HomeAssistantError):
+        await coordinator.async_write(defn, 9)
+    assert client.written == [(0, [0xAB07])]
+
+
 def _setpoint(**kwargs) -> EntityDef:
     return EntityDef(
         key="setpoint", platform="number", address=0,

@@ -348,6 +348,42 @@ def test_mask_decode():
     assert decode(defn, [0x0A5F]) == 0x5
 
 
+@pytest.mark.parametrize(
+    ("typ", "value", "current", "written"),
+    [
+        ("uint8", 0x12, 0xAB00, 0xAB12),
+        ("uint8", 0, 0xABFF, 0xAB00),
+        ("int8", -1, 0x1200, 0x12FF),
+        ("int8", 5, 0x12FF, 0x1205),
+        ("bit", 1, 0x8000, 0x8001),
+        ("bit", 0, 0xFFFF, 0xFFFE),
+    ],
+)
+def test_narrow_type_write_keeps_the_rest_of_the_register(typ, value, current, written):
+    defn = e(type=typ, read_modify_write=True, platform="number")
+    assert encode(defn, value, current_raw=current) == [written]
+    assert decode(defn, [written]) == value
+
+
+def test_narrow_type_write_with_swap_merges_in_the_decoded_word():
+    defn = e(type="uint8", swap="byte", read_modify_write=True, platform="number")
+    # the wire holds the value's byte first; the other byte stays
+    assert encode(defn, 0x12, current_raw=0x00AB) == [0x12AB]
+    assert decode(defn, [0x12AB]) == 0x12
+
+
+def test_narrow_type_write_needs_the_current_register():
+    defn = e(type="uint8", read_modify_write=True, platform="number")
+    with pytest.raises(CodecError, match="current register value"):
+        encode(defn, 1)
+    with pytest.raises(CodecError, match="out of range"):
+        encode(defn, 256, current_raw=0)
+
+
+def test_narrow_type_write_of_the_whole_register_when_told_so():
+    assert encode(e(type="uint8", platform="number"), 0x12, current_raw=0xAB00) == [0x0012]
+
+
 def test_mask_write_requires_read_modify_write():
     defn = e(type="uint16", mask=0x00F0)
     with pytest.raises(NotWritableError):

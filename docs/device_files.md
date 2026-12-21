@@ -311,7 +311,10 @@ Every entity is a key under one of the four table sections. Besides the
 - `uint16` (default), `int16`, `uint32`, `int32`, `uint64`, `int64`,
   `float16`, `float32`, `float64`.
 - Sub-word types read one register: `uint8`/`int8` take the low byte, `bit`
-  (alias `int1`) the least significant bit.
+  (alias `int1`) the least significant bit. A writable one is written the same
+  way: the register is read, that byte or bit replaced and the result written
+  back, so the rest of the register stays as it is (see
+  [`read_modify_write`](#writing)).
 - `string` needs `count`.
 - `time` is HH:MM on a `time` platform — one register (high byte hour, low
   byte minute; add `swap: byte` for the reverse), or `count: 2` for the
@@ -387,8 +390,16 @@ supplies the read-back. A plain single-key reference passes the source value
 through unchanged (a `time`-typed read-back stays a time-of-day); anything
 more is rendered as a template and yields text/numbers.
 
-**`read_modify_write`** — Allow writing a `mask`ed field by merging into the
-current register.
+**`read_modify_write`** — Write a part of a register by merging it into the
+register's current content: the register is read, the part replaced and the
+result written back. If that read fails, nothing is written.
+
+- A writable entity with a `mask` needs it stated (`read_modify_write: true`).
+- A writable entity of a sub-word type (`bit`, `uint8`, `int8`) without a
+  `mask` has it by default. `read_modify_write: false` writes the whole
+  register instead, with 0 in the bits around the value.
+- A register that is never read (`static_value`, a `button`) is written whole
+  unless you state `true`.
 
 **`static_value`** — Marks a write-only command register: never read it — the
 entity shows this value until written, then optimistically its last written

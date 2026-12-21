@@ -228,7 +228,8 @@ def encode(
     """Convert a value into register words (word tables) or a bool (coil).
 
     ``current_raw`` is the current raw register content, required only for
-    masked writes (``read_modify_write``).
+    writes merged into it (``read_modify_write``): a ``mask``, or a type
+    narrower than the register.
     """
     if defn.table in BIT_TABLES:
         return bool(value)
@@ -340,6 +341,13 @@ def _pack_number(
         lo, hi = 0, (1 << bits) - 1
     if not lo <= int_num <= hi:
         raise CodecError(f"{defn.key}: {int_num} out of range for {defn.type}")
+    if bits < 16 and defn.read_modify_write:
+        # A bit or a byte of the register: keep what is around it.
+        if defn.count != 1 or current_raw is None:
+            raise CodecError(f"{defn.key}: current register value required for the write")
+        field = (1 << bits) - 1
+        current = _swap_words([current_raw], defn.swap)[0] & 0xFFFF
+        return _swap_words([(current & ~field) | (int_num & field)], defn.swap)
     width = TYPE_WIDTH[defn.type]
     words = _bytes_to_words((int_num & ((1 << bits) - 1)).to_bytes(width * 2, "big"))
     return _swap_words(words, defn.swap)

@@ -12,7 +12,7 @@ from __future__ import annotations
 import inspect
 import math
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cache
 from typing import Any, TypeIs
 
@@ -735,8 +735,19 @@ def _parse_entity(ctx: _Ctx, key: str, raw: Any, table: str) -> EntityDef:
     )
 
     read_modify_write = _bool(ctx, raw, "read_modify_write")
-    if read_modify_write and (mask is None or count != 1):
-        raise ctx.fail("'read_modify_write' requires a 'mask' on a single register")
+    # A type narrower than its register (bit, uint8, int8) is a field of it,
+    # just as a mask is: both can be merged into the register's other bits.
+    narrow = (
+        table not in BIT_TABLES
+        and mask is None
+        and sum_scale is None
+        and TYPE_BITS.get(typ, 16) < 16
+    )
+    if read_modify_write and not ((mask is not None or narrow) and count == 1):
+        raise ctx.fail(
+            "'read_modify_write' requires a 'mask' or a type narrower than a "
+            "register (bit, uint8, int8), on a single register"
+        )
 
     invalid_values = _parse_invalid_values(ctx, raw.get("invalid_values"), typ, sum_scale)
 
@@ -821,6 +832,18 @@ def _parse_entity(ctx: _Ctx, key: str, raw: Any, table: str) -> EntityDef:
     )
     if defn.reference and not defn.polls:
         raise ctx.fail("'reference' needs a register that is read")
+    if (
+        narrow
+        and "read_modify_write" not in raw
+        and table in WRITABLE_TABLES
+        and defn.polls
+        and (defn.writes or defn.internal)
+    ):
+        # What is read as a part of the register is written as that part: a
+        # write of the whole register would put 0 into the bits around it.
+        # Not for a register that is never read (a button, static_value) -
+        # there the stated false keeps the whole-register write too.
+        defn = replace(defn, read_modify_write=True)
     if not defn.internal:
         _check_platform_semantics(ctx, defn)
     elif defn.write_always and defn.table not in WRITABLE_TABLES:
