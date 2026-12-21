@@ -11,7 +11,7 @@ from homeassistant.exceptions import ServiceValidationError
 from custom_components.modbus_connect import codec
 from custom_components.modbus_connect.entity import on_off_payload
 from custom_components.modbus_connect.importers import augment, base, mbmap
-from custom_components.modbus_connect.loader import _UniqueKeyLoader
+from custom_components.modbus_connect.loader import load_yaml
 from custom_components.modbus_connect.number import ModbusConnectTemplateNumber
 from custom_components.modbus_connect.schema import parse_device
 from custom_components.modbus_connect.sensor import ModbusConnectTemplateSensor
@@ -27,7 +27,7 @@ def convert(registers, **top):
     """Convert, and prove the result loads: render it and parse it like the loader."""
     conversion = mbmap.convert(make(registers, **top))
     text = render(conversion)
-    device = parse_device(yaml.load(text, Loader=_UniqueKeyLoader), conversion.filename)
+    device = parse_device(load_yaml(text), conversion.filename)
     return conversion, device
 
 
@@ -1140,7 +1140,7 @@ def test_write_only_bit_fields_are_comments_under_a_warning():
 def test_an_enabled_write_only_bit_field_writes_the_whole_register():
     conversion, _ = convert(BLIND)
     text = _uncommented(render(conversion))
-    device = parse_device(yaml.load(text, Loader=_UniqueKeyLoader), "enabled.yaml")
+    device = parse_device(load_yaml(text), "enabled.yaml")
     assert [d.key for d in device.entities] == ["temp", "reset_alarm", "run_command", "level",
                                                 "single"]
     # exactly what the warning says: the field at its place, 0 everywhere else
@@ -1164,7 +1164,7 @@ def test_a_table_with_only_disabled_entities_keeps_its_header():
     ])
     text = render(conversion)
     assert "\nholding:\n\n  ## DANGER" in text  # so that enabling it gives valid YAML
-    enabled = parse_device(yaml.load(_uncommented(text), Loader=_UniqueKeyLoader), "e.yaml")
+    enabled = parse_device(load_yaml(_uncommented(text)), "e.yaml")
     assert [d.key for d in enabled.entities] == ["reset", "temp"]
 
 

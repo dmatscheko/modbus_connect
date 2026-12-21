@@ -10,7 +10,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Hashable
 from pathlib import Path
-from typing import Any
+from typing import IO, Any
 
 import yaml
 from homeassistant.core import HomeAssistant
@@ -53,6 +53,18 @@ class _UniqueKeyLoader(_YamlLoader):
         return super().construct_mapping(node, deep)
 
 
+def load_yaml(stream: str | IO[str]) -> Any:
+    """Parse a device file, or a part of one. Raises yaml.YAMLError, also for
+    what PyYAML itself lets through as a bare ValueError: an unquoted text that
+    looks like a date or a number and is none (``2024-02-30``)."""
+    try:
+        return yaml.load(stream, Loader=_UniqueKeyLoader)  # a SafeLoader subclass
+    except UnicodeDecodeError:
+        raise  # not a mistake in the YAML: the file cannot be read
+    except ValueError as err:
+        raise yaml.YAMLError(f"{err} (a text that looks like a date or number needs quotes)") from err
+
+
 def _discover(hass: HomeAssistant) -> dict[str, Path]:
     """Map lowercase filename -> path; user files override built-ins."""
     files: dict[str, Path] = {}
@@ -66,7 +78,7 @@ def _discover(hass: HomeAssistant) -> dict[str, Path]:
 
 def _load_file(path: Path, filename: str, language: str = "en") -> DeviceDef:
     with path.open(encoding="utf-8") as fh:
-        data = yaml.load(fh, Loader=_UniqueKeyLoader)  # a SafeLoader subclass
+        data = load_yaml(fh)
     return parse_device(data, filename=filename, language=language)
 
 
@@ -150,7 +162,7 @@ def _model_translations(path: Path, model: str) -> dict[str, dict[str, str]]:
 def _parsed_entry(lines: list[str]) -> dict[Any, Any] | None:
     """The lines as a YAML mapping, or None if they are not one on their own."""
     try:
-        data = yaml.load("".join(lines), Loader=_UniqueKeyLoader)
+        data = load_yaml("".join(lines))
     except yaml.YAMLError:
         return None
     return data if isinstance(data, dict) else None
@@ -160,7 +172,7 @@ def device_source(path: Path) -> dict[str, Any]:
     """``device.source`` of a device file: what an import says it was made from.
     Empty for a file without it, and for one that cannot be read."""
     try:
-        data = yaml.load(_read_device_head(path), Loader=_UniqueKeyLoader)
+        data = load_yaml(_read_device_head(path))
     except (yaml.YAMLError, OSError, UnicodeDecodeError):
         return {}
     device = data.get("device") if isinstance(data, dict) else None
@@ -177,7 +189,7 @@ def _device_label(path: Path, filename: str, language: str = "en") -> tuple[str,
     has something other than a text there (the file would fail when selected).
     """
     try:
-        data = yaml.load(_read_device_head(path), Loader=_UniqueKeyLoader) or {}
+        data = load_yaml(_read_device_head(path)) or {}
         # A file that is not a mapping at all (plain text, a list) has no device block.
         device = data.get("device") if isinstance(data, dict) else None
         if not isinstance(device, dict) or not all(
@@ -233,7 +245,7 @@ def _keep_untested(hass: HomeAssistant, filename: str) -> Path | None:
     if path is None or path.parent != BUILTIN_DIR:
         return None
     try:
-        data = yaml.load(_read_device_head(path), Loader=_UniqueKeyLoader)
+        data = load_yaml(_read_device_head(path))
         device = data.get("device") if isinstance(data, dict) else None
         if not isinstance(device, dict) or device.get("untested") is not True:
             return None

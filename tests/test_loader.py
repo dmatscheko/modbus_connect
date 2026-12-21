@@ -254,3 +254,20 @@ def test_device_source_of_a_file(tmp_path: Path) -> None:
         path.write_text(text, encoding="utf-8")
         assert device_source(path) == {}
     assert device_source(tmp_path / "missing.yaml") == {}
+
+
+@pytest.mark.parametrize("model", ["1000-20-30", "2024-02-30", "0x_"])
+async def test_a_value_yaml_cannot_read_is_reported_for_that_file_only(
+    hass: HomeAssistant, model: str
+) -> None:
+    """Unquoted, these look like a date or a number to YAML but are none."""
+    (user_dir(hass) / "good.yaml").write_text(GOOD, encoding="utf-8")
+    (user_dir(hass) / "odd.yaml").write_text(
+        f"device: {{manufacturer: Acme, model: {model}}}\n", encoding="utf-8"
+    )
+    devices, errors = await async_list_devices(hass)
+    assert "good.yaml" in devices
+    assert errors["odd.yaml"].startswith("odd.yaml: invalid YAML")
+    assert device_source(user_dir(hass) / "odd.yaml") == {}
+    with pytest.raises(DeviceSchemaError, match="invalid YAML"):
+        await async_load_device(hass, "odd.yaml")
