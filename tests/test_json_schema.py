@@ -124,3 +124,44 @@ def test_schema_accepts_what_the_parser_and_the_import_allow(validator):
         "coil": {"t": {"address": 1, "reference": True, "ha": {"platform": "switch"}}},
     }
     assert not list(validator.iter_errors(doc))
+
+
+_SENSOR = {"address": 1, "ha": {"platform": "sensor"}}
+_BUTTON = {"address": 2, "write_value": 1, "ha": {"platform": "button"}}
+_MODE = {"address": 3, "map": {"0": "Off", "1": "On"}, "internal": True}
+_SWITCH = {
+    "ha": {"platform": "switch"}, "state": "{{ 1 }}",
+    "turn_on": {"entity": "mode", "value": "On"},
+    "turn_off": {"entity": "mode", "value": "Off"},
+}
+
+
+@pytest.mark.parametrize(
+    ("sections", "valid"),
+    [
+        ({"holding": {"mode": _MODE}, "template": {"t": _SWITCH}}, True),
+        ({"coil": {"t": {"address": 1, "type": "bool", "ha": {"platform": "switch"}}}}, True),
+        ({"holding": {"t": _SENSOR}, "template": None}, True),
+        ({"holding": {"t": {**_SENSOR, "reference": 1}}}, True),
+        ({"holding": {"t": {**_BUTTON, "reference": 1}}}, False),
+        ({"holding": {"t": {**_SENSOR, "static_value": 1, "reference": 1}}}, False),
+        ({"holding": None, "coil": {}}, False),
+        ({}, False),
+        ({"holding": {"t": {**_SENSOR, "map": {"0": False}}}}, False),
+    ],
+)
+def test_schema_and_parser_agree(validator, sections, valid):
+    from custom_components.modbus_connect.schema import DeviceSchemaError, parse_device
+
+    doc = {"device": {"manufacturer": "A", "model": "X"}, **sections}
+    assert (not list(validator.iter_errors(doc))) is valid
+    # The parser gets integer keys, as YAML has them.
+    parsed = json.loads(json.dumps(doc))
+    for entity in (parsed.get("holding") or {}).values():
+        if "map" in entity:
+            entity["map"] = {int(k): v for k, v in entity["map"].items()}
+    if valid:
+        parse_device(parsed, "t.yaml")
+    else:
+        with pytest.raises(DeviceSchemaError):
+            parse_device(parsed, "t.yaml")

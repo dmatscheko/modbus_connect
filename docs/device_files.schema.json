@@ -7,6 +7,52 @@
   "required": [
     "device"
   ],
+  "anyOf": [
+    {
+      "required": [
+        "holding"
+      ],
+      "properties": {
+        "holding": {
+          "type": "object",
+          "minProperties": 1
+        }
+      }
+    },
+    {
+      "required": [
+        "input"
+      ],
+      "properties": {
+        "input": {
+          "type": "object",
+          "minProperties": 1
+        }
+      }
+    },
+    {
+      "required": [
+        "coil"
+      ],
+      "properties": {
+        "coil": {
+          "type": "object",
+          "minProperties": 1
+        }
+      }
+    },
+    {
+      "required": [
+        "discrete"
+      ],
+      "properties": {
+        "discrete": {
+          "type": "object",
+          "minProperties": 1
+        }
+      }
+    }
+  ],
   "properties": {
     "translations": {
       "type": "object",
@@ -281,7 +327,10 @@
       }
     },
     "template": {
-      "type": "object",
+      "type": [
+        "object",
+        "null"
+      ],
       "additionalProperties": {
         "$ref": "#/definitions/template_entry"
       }
@@ -463,8 +512,7 @@
             "^-?[0-9]+$": {
               "type": [
                 "string",
-                "number",
-                "boolean"
+                "number"
               ]
             }
           },
@@ -484,8 +532,7 @@
             "^[0-9]+$": {
               "type": [
                 "string",
-                "number",
-                "boolean"
+                "number"
               ]
             }
           },
@@ -496,7 +543,45 @@
           "type": "boolean"
         }
       },
-      "additionalProperties": false
+      "additionalProperties": false,
+      "if": {
+        "required": [
+          "reference"
+        ]
+      },
+      "then": {
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "static_value"
+              ]
+            },
+            {
+              "required": [
+                "read_register"
+              ]
+            },
+            {
+              "required": [
+                "ha"
+              ],
+              "properties": {
+                "ha": {
+                  "required": [
+                    "platform"
+                  ],
+                  "properties": {
+                    "platform": {
+                      "const": "button"
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
     },
     "bit_entity": {
       "type": "object",
@@ -607,9 +692,52 @@
               "minItems": 1
             }
           ]
+        },
+        "type": {
+          "enum": [
+            "bool"
+          ]
         }
       },
-      "additionalProperties": false
+      "additionalProperties": false,
+      "if": {
+        "required": [
+          "reference"
+        ]
+      },
+      "then": {
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "static_value"
+              ]
+            },
+            {
+              "required": [
+                "read_register"
+              ]
+            },
+            {
+              "required": [
+                "ha"
+              ],
+              "properties": {
+                "ha": {
+                  "required": [
+                    "platform"
+                  ],
+                  "properties": {
+                    "platform": {
+                      "const": "button"
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
     },
     "entity_ha": {
       "type": "object",
@@ -2302,7 +2430,8 @@
                 "type": "array",
                 "items": {
                   "type": "string"
-                }
+                },
+                "minItems": 1
               }
             },
             "required": [
@@ -2420,8 +2549,12 @@
               "preset_modes": {
                 "type": "array",
                 "items": {
-                  "type": "string"
-                }
+                  "type": [
+                    "string",
+                    "number"
+                  ]
+                },
+                "minItems": 1
               }
             },
             "required": [
@@ -2572,8 +2705,12 @@
               "options": {
                 "type": "array",
                 "items": {
-                  "type": "string"
-                }
+                  "type": [
+                    "string",
+                    "number"
+                  ]
+                },
+                "minItems": 1
               }
             },
             "required": [
@@ -2725,7 +2862,8 @@
             "value": {
               "type": [
                 "number",
-                "boolean"
+                "boolean",
+                "string"
               ]
             }
           },
@@ -2752,7 +2890,8 @@
                   "value": {
                     "type": [
                       "number",
-                      "boolean"
+                      "boolean",
+                      "string"
                     ]
                   }
                 },

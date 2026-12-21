@@ -37,6 +37,7 @@ from custom_components.modbus_connect.models import (  # noqa: E402
     TABLES,
     TYPE_ALIASES,
     TYPE_BITS,
+    TYPE_BOOL,
     TYPE_STRING,
     TYPE_TIME,
 )
@@ -67,14 +68,14 @@ GROUPS = {"type": "array", "items": STRING, "minItems": 1}
 # YAML integer keys reach the language server stringified
 INT_KEYED_MAP = {
     "type": "object",
-    "patternProperties": {"^[0-9]+$": {"type": ["string", "number", "boolean"]}},
+    "patternProperties": {"^[0-9]+$": {"type": ["string", "number"]}},
     "additionalProperties": False,
     "minProperties": 1,
 }
 # A map on a signed type may name negative register values.
 SIGNED_INT_KEYED_MAP = {
     **INT_KEYED_MAP,
-    "patternProperties": {"^-?[0-9]+$": {"type": ["string", "number", "boolean"]}},
+    "patternProperties": {"^-?[0-9]+$": {"type": ["string", "number"]}},
 }
 
 # EntityDescription fields with a known JSON shape; anything not listed (or an
@@ -97,9 +98,10 @@ MODBUS_TYPES = sorted({*TYPE_BITS, *TYPE_ALIASES, TYPE_STRING, TYPE_TIME})
 
 # The template statics with a fixed shape (see schema.py _TEMPLATE_POST hooks)
 STATIC_TYPES: dict[str, dict[str, Any]] = {
-    "options": {"type": "array", "items": STRING},
-    "preset_modes": {"type": "array", "items": STRING},
-    "hvac_modes": {"type": "array", "items": STRING},
+    # A number is taken as its text ("1").
+    "options": {"type": "array", "items": {"type": ["string", "number"]}, "minItems": 1},
+    "preset_modes": {"type": "array", "items": {"type": ["string", "number"]}, "minItems": 1},
+    "hvac_modes": {"type": "array", "items": STRING, "minItems": 1},
     "min_temp": NUMBER,
     "max_temp": NUMBER,
     "temp_step": NUMBER,
@@ -172,7 +174,8 @@ def _action(kind: str) -> dict[str, Any]:
     props: dict[str, Any] = {"entity": STRING}
     required = ["entity"]
     if kind == "fixed":
-        props["value"] = {"type": ["number", "boolean"]}
+        # A text is a label of the target's map.
+        props["value"] = {"type": ["number", "boolean", "string"]}
         required.append("value")
     if kind == "value":
         props["value"] = {
@@ -277,7 +280,9 @@ def _entity(bit_table: bool) -> dict[str, Any]:
     props["reference"] = {
         "anyOf": [reference, {"type": "array", "items": reference, "minItems": 1}]
     }
-    if not bit_table:
+    if bit_table:
+        props["type"] = {"enum": [TYPE_BOOL]}  # the only one, so usually left out
+    else:
         props.update(
             {
                 "type": {"enum": MODBUS_TYPES},
@@ -298,6 +303,26 @@ def _entity(bit_table: bool) -> dict[str, Any]:
         "required": ["address"],
         "properties": props,
         "additionalProperties": False,
+        # A reference is compared with what the register holds, so it needs an
+        # entity that reads its own register.
+        "if": {"required": ["reference"]},
+        "then": {
+            "not": {
+                "anyOf": [
+                    {"required": ["static_value"]},
+                    {"required": ["read_register"]},
+                    {
+                        "required": ["ha"],
+                        "properties": {
+                            "ha": {
+                                "required": ["platform"],
+                                "properties": {"platform": {"const": "button"}},
+                            }
+                        },
+                    },
+                ]
+            }
+        },
     }
 
 
@@ -412,6 +437,14 @@ def build() -> dict[str, Any]:
         ),
         "type": "object",
         "required": ["device"],
+        # At least one entity in at least one of the sections.
+        "anyOf": [
+            {
+                "required": [section],
+                "properties": {section: {"type": "object", "minProperties": 1}},
+            }
+            for section in TABLES
+        ],
         "properties": {
             "translations": _translations_block(),
             "device": _device_block(),
@@ -420,7 +453,7 @@ def build() -> dict[str, Any]:
             "coil": bit_section,
             "discrete": bit_section,
             "template": {
-                "type": "object",
+                "type": ["object", "null"],
                 "additionalProperties": {"$ref": "#/definitions/template_entry"},
             },
         },
