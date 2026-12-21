@@ -320,6 +320,49 @@ async def test_light_on_register_chosen_by_a_selector(hass, monkeypatch):
     assert client.written[2:] == [(2, [90])]
 
 
+FAN_YAML = """
+device: {manufacturer: Acme, model: Fan}
+holding:
+  relay: {address: 0, internal: true}
+  stage: {address: 1, internal: true}
+template:
+  fan:
+    ha: {platform: fan}
+    state: "{{ stage > 0 }}"
+    percentage: "{{ stage }}"
+    turn_on: {entity: stage, value: 2}
+    turn_off: {entity: stage, value: 0}
+    set_percentage: {entity: stage}
+    set_preset_mode: {entity: stage, map: {low: 1, high: 4}}
+"""
+
+
+async def make_fan(hass, monkeypatch, turn_on):
+    doc = yaml.safe_load(FAN_YAML)
+    doc["template"]["fan"]["turn_on"]["entity"] = turn_on
+    device = parse_device(doc, "fan.yaml")
+    client = FakeClient({0: 0, 1: 0})
+    coordinator = await make_coordinator(hass, device, client, monkeypatch, FakeTime())
+    await coordinator.async_refresh()
+    return client, make_entity(hass, ModbusConnectFan, coordinator, template_def(device, "fan"))
+
+
+async def test_fan_is_turned_on_at_a_level_without_another_level_first(hass, monkeypatch):
+    client, fan = await make_fan(hass, monkeypatch, "stage")
+    await fan.async_turn_on(preset_mode="high")
+    await fan.async_turn_on(percentage=30)
+    assert client.written == [(1, [4]), (1, [30])]
+    await fan.async_turn_off()
+    await fan.async_turn_on()
+    assert client.written[2:] == [(1, [0]), (1, [2])]
+
+
+async def test_fan_with_its_own_on_register_is_turned_on_at_a_level(hass, monkeypatch):
+    client, fan = await make_fan(hass, monkeypatch, "relay")
+    await fan.async_turn_on(preset_mode="high")
+    assert client.written == [(0, [2]), (1, [4])]
+
+
 async def test_template_switch(hass, monkeypatch):
     device, client, coordinator = await setup_device(hass, monkeypatch)
     switch = make_entity(hass, ModbusConnectTemplateSwitch, coordinator,

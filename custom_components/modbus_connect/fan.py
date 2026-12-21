@@ -53,11 +53,18 @@ class ModbusConnectFan(ModbusConnectTemplateEntity, FanEntity):
         preset_mode: str | None = None,
         **kwargs: Any,
     ) -> None:
-        await self._run_action("turn_on")
-        if percentage is not None and "set_percentage" in self._tdef.config:
-            await self._run_action("set_percentage", percentage)
-        if preset_mode is not None and "set_preset_mode" in self._tdef.config:
-            await self._run_action("set_preset_mode", preset_mode)
+        levels = [
+            (name, value)
+            for name, value in (("set_percentage", percentage), ("set_preset_mode", preset_mode))
+            if value is not None and name in self._tdef.config
+        ]
+        # As for a light: where one register is both on/off and the level, "on"
+        # is a level too, and writing it first would run the fan at that one.
+        on_entity = self._action_entity("turn_on")
+        if all(self._action_entity(name) != on_entity for name, _ in levels):
+            await self._run_action("turn_on")
+        for name, value in levels:
+            await self._run_action(name, value)
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         await self._run_action("turn_off")

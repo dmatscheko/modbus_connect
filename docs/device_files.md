@@ -814,7 +814,7 @@ plain `{{ {'supply': t_supply, 'room': t_room}[regulation_mode] }}`.
 | `number` | `state` | `set_value` | `ha.min`/`ha.max` required |
 | `select` | `state` | `select_option` (mapped) | `options` (or derived from the action map / the target's `map`) |
 | `light` | `state`, `brightness` (0–255) | `turn_on`, `turn_off` (fixed), `set_brightness` (after `turn_on`, or alone if both write the same entity) | — |
-| `fan` | `state`, `percentage` (0–100), `preset_mode` | `turn_on`, `turn_off` (fixed), `set_percentage`, `set_preset_mode` (mapped) | `preset_modes` (or derived from the map) |
+| `fan` | `state`, `percentage` (0–100), `preset_mode` | `turn_on`, `turn_off` (fixed), `set_percentage`, `set_preset_mode` (mapped; both after `turn_on`, or alone if they write the same entity) | `preset_modes` (or derived from the map) |
 | `cover` | `is_closed` and/or `position` (0–100) | `open_cover`, `close_cover`, `stop_cover` (fixed), `set_position` | — |
 | `climate` | `current_temperature`, `target_temperature`, `hvac_mode`, `hvac_action` | `set_temperature`, `set_hvac_mode` (mapped) | `min_temp`, `max_temp`, `temp_step`, `temperature_unit`, `hvac_modes` (or derived from the map) |
 
