@@ -311,7 +311,11 @@ def apply(ir: dict[str, Any], spec: dict[str, Any] | None, unmatched: list[str] 
     if not spec:
         return ir
     if spec.get("device"):
-        _deep_merge(ir.setdefault("device", {}), spec["device"])
+        # Both sides with modbus_id in device.connection, so that a rule that
+        # still names it at the old place replaces the source's value.
+        ir["device"] = _deep_merge(
+            with_connection(ir.get("device") or {}), with_connection(spec["device"])
+        )
     if spec.get("translations"):
         ir["translations"] = [*(ir.get("translations") or []), *spec["translations"]]
     for op in spec.get("ops", []) or []:
@@ -652,10 +656,38 @@ def _emit_template_entity(buf: io.StringIO, entity: dict[str, Any]) -> None:
             _emit_value(buf, "    ", name, value)
 
 
+CONNECTION_FIELD_ORDER = (
+    "protocol", "modbus_id", "port", "baudrate", "bytesize", "parity", "stopbits"
+)
+
+
+def with_connection(device: dict[str, Any]) -> dict[str, Any]:
+    """The device block with its connection settings in one place and one
+    order: ``modbus_id`` at the old place, right under ``device:``, moves into
+    ``connection``, where the block stands, or where ``modbus_id`` stood."""
+    if "modbus_id" not in device and not isinstance(device.get("connection"), dict):
+        return dict(device)
+    given = dict(device.get("connection") or {})
+    if "modbus_id" in device:
+        if "modbus_id" in given:
+            raise ValueError("modbus_id is given twice: in device and in device.connection")
+        given["modbus_id"] = device["modbus_id"]
+    ordered = {key: given.pop(key) for key in CONNECTION_FIELD_ORDER if key in given}
+    ordered.update(given)  # an unknown key stays, for the validation to name
+    place = "connection" if "connection" in device else "modbus_id"
+    body: dict[str, Any] = {}
+    for key, value in device.items():
+        if key == place:
+            body["connection"] = ordered
+        elif key not in ("connection", "modbus_id"):
+            body[key] = value
+    return body
+
+
 def _emit_device(buf: io.StringIO, device: dict[str, Any]) -> None:
     buf.write(f"\n# {SECTION_COMMENTS['device']}\n")
     buf.write("device:\n")
-    body = dict(device)
+    body = with_connection(device)
     default_groups = body.pop("default_groups", None)
     group_labels = body.pop("group_labels", None)
     split_before = body.pop("split_before", None)

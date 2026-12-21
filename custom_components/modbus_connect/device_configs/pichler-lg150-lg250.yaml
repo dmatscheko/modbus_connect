@@ -9,7 +9,8 @@ device:
   model: Lüftungsgerät LG 150 - LG 250
   max_register_read: 100
   prefix: Pichler LG
-  modbus_id: 20
+  connection:
+    modbus_id: 20
   max_read_gap: 64
   hw_version: "{{ ahu_type_hw }}"
   sw_version: "Controller {{ controller_fw_version }} · Panel {{ panel_fw_version }}"

@@ -72,8 +72,6 @@ class Conversion:
     status: str | None = None
     revision: int | None = None
     description: str | None = None
-    # Connection defaults of the source, for prefilling a setup dialog.
-    connection: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)

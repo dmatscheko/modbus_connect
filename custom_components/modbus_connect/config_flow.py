@@ -144,18 +144,41 @@ def _device_schema(
     )
 
 
-def _map_connection(connection: dict[str, Any]) -> dict[str, Any]:
-    """A map's connection defaults as prefill for the connection forms; only
-    values those forms offer."""
+def _file_connection(device: DeviceDef) -> dict[str, Any]:
+    """The factory connection settings of a device file (device.connection) as
+    prefill for the connection forms; only values those forms offer."""
     out: dict[str, Any] = {}
-    if "port" in connection:
-        out[CONF_PORT] = connection["port"]
-    if str(connection.get("baudrate")) in BAUDRATE_OPTIONS:
-        out[CONF_BAUDRATE] = connection["baudrate"]
-    for source, target in (("parity", CONF_PARITY), ("bytesize", CONF_BYTESIZE), ("stopbits", CONF_STOPBITS)):
-        if source in connection:
-            out[target] = connection[source]
+    if device.modbus_id is not None:  # 0 is a valid file default
+        out[CONF_SLAVE_ID] = device.modbus_id
+    if device.port is not None:
+        out[CONF_PORT] = device.port
+    if str(device.baudrate) in BAUDRATE_OPTIONS:
+        out[CONF_BAUDRATE] = device.baudrate
+    for value, target in (
+        (device.parity, CONF_PARITY),
+        (device.bytesize, CONF_BYTESIZE),
+        (device.stopbits, CONF_STOPBITS),
+    ):
+        if value is not None:
+            out[target] = value
     return out
+
+
+# What a device file's device.connection.protocol says about the device's own
+# ports, as a line under the question for the connection type. In the languages
+# the integration ships; "tcp+rtu" leaves both ways open and needs no line.
+_PROTOCOL_HINTS = {
+    "rtu": {
+        "en": "According to its device file it has a serial port (RS-485/RS-232) only: "
+        "connect it to a serial adapter here, or to a gateway in the network.",
+        "de": "Laut Gerätedatei hat es nur einen seriellen Anschluss (RS-485/RS-232): "
+        "Schließe es hier an einen seriellen Adapter an oder an ein Gateway im Netzwerk.",
+    },
+    "tcp": {
+        "en": "According to its device file it has a network port only (Modbus TCP).",
+        "de": "Laut Gerätedatei hat es nur einen Netzwerkanschluss (Modbus TCP).",
+    },
+}
 
 
 def _modbus_id_selector() -> vol.All[int]:
@@ -317,7 +340,6 @@ class ModbusConnectConfigFlow(ConfigFlow, domain=DOMAIN):
         self._import_vendor: str = ""
         self._import_entry: CatalogEntry | None = None
         self._import: Import | None = None
-        self._map_connection: dict[str, Any] = {}
 
     async def _list_devices(self) -> dict[str, tuple[str, str, bool]]:
         """Manufacturer/model per device file for the picker, read fast (the
@@ -364,15 +386,26 @@ class ModbusConnectConfigFlow(ConfigFlow, domain=DOMAIN):
         reconfigure the entry's current data (with a missing prefix filled in)."""
         assert self._device is not None
         prefix = self._device.prefix or self._title
+        # The device file names the device's factory settings.
+        from_file = _file_connection(self._device)
         if entry is None:
-            modbus_id = self._device.modbus_id  # 0 is a valid file default
-            return {
-                # A map imported in this flow names the device's factory settings.
-                **self._map_connection,
-                CONF_SLAVE_ID: DEFAULT_SLAVE_ID if modbus_id is None else modbus_id,
-                CONF_PREFIX: prefix,
-            }
-        return {**dict(entry.data), **({} if entry.data.get(CONF_PREFIX) else {CONF_PREFIX: prefix})}
+            return {CONF_SLAVE_ID: DEFAULT_SLAVE_ID, **from_file, CONF_PREFIX: prefix}
+        # On reconfigure the entry's own values come first; the file fills in
+        # what the entry does not have (a change from network to serial).
+        return {
+            **from_file,
+            **dict(entry.data),
+            **({} if entry.data.get(CONF_PREFIX) else {CONF_PREFIX: prefix}),
+        }
+
+    def _connection_type_placeholders(self) -> dict[str, str]:
+        """The device's name, and what its file says about its ports."""
+        hints = _PROTOCOL_HINTS.get((self._device.protocol if self._device else None) or "")
+        hint = ""
+        if hints:
+            language = self.hass.config.language.split("-")[0].lower()
+            hint = "\n\n" + hints.get(language, hints["en"])
+        return {"device": self._title, "hint": hint}
 
     async def _connection_step(
         self,
@@ -642,7 +675,6 @@ class ModbusConnectConfigFlow(ConfigFlow, domain=DOMAIN):
         the one used (import_exists)."""
         assert self._import is not None
         pending = self._import
-        conversion = pending.conversion
         errors: dict[str, str] = {}
         if user_input is None and await self.hass.async_add_executor_job(pending.path.exists):
             return await self.async_step_import_exists()
@@ -654,7 +686,6 @@ class ModbusConnectConfigFlow(ConfigFlow, domain=DOMAIN):
                     return await self.async_step_import_exists()
                 errors["base"] = err.key
             else:
-                self._map_connection = _map_connection(conversion.connection if conversion else {})
                 error = await self._store_device_choice(
                     {CONF_FILENAME: pending.filename, CONF_NAME: self._name}
                 )
@@ -754,7 +785,7 @@ class ModbusConnectConfigFlow(ConfigFlow, domain=DOMAIN):
         return self.async_show_menu(
             step_id="connection_type",
             menu_options=["connection", "serial"],
-            description_placeholders={"device": self._title},
+            description_placeholders=self._connection_type_placeholders(),
         )
 
     async def async_step_connection(
@@ -806,7 +837,7 @@ class ModbusConnectConfigFlow(ConfigFlow, domain=DOMAIN):
         return self.async_show_menu(
             step_id="reconfigure_connection_type",
             menu_options=["reconfigure_connection", "reconfigure_serial"],
-            description_placeholders={"device": self._title},
+            description_placeholders=self._connection_type_placeholders(),
         )
 
     def _finish_reconfigure(

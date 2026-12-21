@@ -80,8 +80,15 @@ device:
   request_delay: 0.05      # seconds of enforced silence between any two requests
                            #   (optional, default 0) — for gateways that need the bus
                            #   quiet between frames; typical values 0.02–0.1
-  modbus_id: 1             # factory-default Modbus device ID (optional);
-                           #   prefills the config flow for this device
+  connection:              # the device's factory connection settings (all
+                           #   optional); they prefill the setup dialog
+    protocol: rtu          # the device's own ports: tcp, rtu or tcp+rtu
+    modbus_id: 1           # Modbus device ID
+    port: 502              # TCP port
+    baudrate: 9600
+    bytesize: 8            # data bits: 7 or 8
+    parity: N              # N, E or O
+    stopbits: 1            # 1 or 2
   prefix: sdm630           # default entity-id prefix (optional); the config
                            #   flow prefills it with this, else the device name
   sw_version: "DSP {{ dsp }} ARM {{ arm }}"  # firmware / hardware / serial for the
@@ -148,11 +155,31 @@ Only `manufacturer` and `model` are required.
 | `timeout` | 2 | Seconds to wait per request; raise for slow devices and low baud rates |
 | `retries` | 1 | Retransmits per unanswered request |
 | `request_delay` | 0 | Seconds of enforced silence between any two requests, for gateways that need the bus quiet between frames; typical values 0.02–0.1 |
-| `modbus_id` | — | Factory-default Modbus device ID; prefills the setup dialog |
+| `connection` | — | The device's [factory connection settings](#factory-connection-settings); they prefill the setup dialog |
 | `prefix` | — | Default entity-ID prefix; the setup dialog prefills it with this, else with the device name |
 | `sw_version`, `hw_version`, `serial_number` | — | Templates that fill the fields of the same name on the device page |
 | `default_groups` | — | Which [entity groups](#entity-groups) start enabled |
 | `group_labels` | — | Display names for [entity groups](#entity-groups) |
+
+### Factory connection settings
+
+`device.connection` names the settings the device has when it leaves the
+factory. The setup dialog shows them as the values to start from; what the user
+enters there is what the integration uses. Every key is optional. Changing the
+block later does not change a device that is already set up.
+
+| Key | Values | Meaning |
+| --- | --- | --- |
+| `protocol` | `tcp`, `rtu`, `tcp+rtu` | The ports the device itself has: a network port (Modbus TCP), a serial port (RS-485/RS-232), or both. The dialog says so where the connection type is chosen; it does not choose for the user, because a serial device may as well be behind a gateway in the network |
+| `modbus_id` | 0–255 | Modbus device ID |
+| `port` | 1–65535 | TCP port, for the network form |
+| `baudrate` | a positive integer | Baud rate, for the serial form. A rate the form does not offer (it offers 1200 to 115200) is not prefilled |
+| `bytesize` | `7`, `8` | Data bits |
+| `parity` | `N`, `E`, `O` | Parity: none, even, odd |
+| `stopbits` | `1`, `2` | Stop bits |
+
+`modbus_id` used to stand right under `device:`. A file that has it there
+still loads, but not together with `connection.modbus_id`.
 
 **Connection tuning is shared.** `timeout`, `retries` and `request_delay` tune
 the connection for slow devices and picky RS-485 gateways. The connection is

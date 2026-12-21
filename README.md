@@ -106,8 +106,9 @@ Add integration → Modbus Connect**, or click
    bridges) or *Serial port* (an adapter attached to the Home Assistant
    machine).
 3. **Connection** — enter the host and port, or the serial port and its line
-   settings. The Modbus device ID and the entity-ID prefix are prefilled from
-   the device definition.
+   settings. The entity-ID prefix and the device's factory settings (Modbus
+   device ID, TCP port, baud rate, data bits, parity, stop bits) are prefilled
+   where the device definition states them.
 
 Before the entry is created, the integration reads from the device once, so a
 wrong address or Modbus device ID is reported in the dialog.

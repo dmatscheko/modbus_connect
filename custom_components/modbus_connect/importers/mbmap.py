@@ -810,9 +810,9 @@ class _Converter:
         """The ``device:`` block."""
         doc = self.doc
         device: dict[str, Any] = {"manufacturer": vendor, "model": model, "untested": True}
-        unit_id = parse_int(doc.get("unit_id"))
-        if unit_id is not None and 0 <= unit_id <= 255:
-            device["modbus_id"] = unit_id
+        connection = self._connection()
+        if connection:
+            device["connection"] = connection
         max_read = parse_int(doc.get("max_read_registers"))
         device["max_register_read"] = max_read if max_read and 1 <= max_read <= 125 else 125
         if self.firmware_keys:
@@ -863,7 +863,6 @@ class _Converter:
             status=status,
             revision=revision,
             description=_text(doc.get("description")),
-            connection=self._connection(),
         )
 
     def _groups(self, device: dict[str, Any]) -> tuple[list[GroupInfo], list[str]]:
@@ -914,22 +913,27 @@ class _Converter:
         return lines
 
     def _connection(self) -> dict[str, Any]:
+        """The map's connection defaults as ``device.connection``; a value the
+        device file format does not take is left out."""
         doc = self.doc
         out: dict[str, Any] = {}
+        if doc.get("protocol") in ("tcp", "rtu", "tcp+rtu"):
+            out["protocol"] = doc["protocol"]
+        unit_id = parse_int(doc.get("unit_id"))
+        if unit_id is not None and 0 <= unit_id <= 255:
+            out["modbus_id"] = unit_id
         port = parse_int(doc.get("port"))
         if port is not None and 1 <= port <= 65535:
             out["port"] = port
         baudrate = parse_int(doc.get("baudrate"))
-        if baudrate is not None and baudrate > 0:
+        if baudrate is not None and 0 < baudrate <= 10_000_000:
             out["baudrate"] = baudrate
-        if doc.get("parity") in ("N", "E", "O"):
-            out["parity"] = doc["parity"]
         if parse_int(doc.get("databits")) in (7, 8):
             out["bytesize"] = parse_int(doc.get("databits"))
+        if doc.get("parity") in ("N", "E", "O"):
+            out["parity"] = doc["parity"]
         if parse_int(doc.get("stopbits")) in (1, 2):
             out["stopbits"] = parse_int(doc.get("stopbits"))
-        if doc.get("protocol") in ("tcp", "rtu"):
-            out["protocol"] = doc["protocol"]
         return out
 
 

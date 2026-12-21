@@ -133,6 +133,43 @@ def test_small_types_read_one_register(typ):
     assert dev.entities[0].type == ("bit" if typ == "int1" else typ)
 
 
+_ONE_SENSOR = {"x": {"address": 1, "ha": {"platform": "sensor"}}}
+
+
+def test_device_connection_parsed():
+    connection = {
+        "protocol": "tcp+rtu", "modbus_id": 0, "port": 1502, "baudrate": 19200,
+        "bytesize": 7, "parity": "e", "stopbits": 2,
+    }
+    dev = parse_device(
+        {"device": {"manufacturer": "A", "model": "X", "connection": connection},
+         "holding": _ONE_SENSOR},
+        "t.yaml",
+    )
+    assert (dev.protocol, dev.modbus_id, dev.port) == ("tcp+rtu", 0, 1502)
+    assert (dev.baudrate, dev.bytesize, dev.stopbits) == (19200, 7, 2)
+    assert dev.parity == "E"  # read in either case, kept in upper case
+
+
+def test_device_connection_is_optional_and_may_be_empty():
+    for device in ({}, {"connection": {}}, {"connection": None}):
+        dev = parse_device(
+            {"device": {"manufacturer": "A", "model": "X", **device}, "holding": _ONE_SENSOR},
+            "t.yaml",
+        )
+        assert (dev.modbus_id, dev.port, dev.baudrate, dev.protocol) == (None, None, None, None)
+
+
+def test_modbus_id_at_its_older_place_is_read_next_to_a_connection_block():
+    dev = parse_device(
+        {"device": {"manufacturer": "A", "model": "X", "modbus_id": 9,
+                    "connection": {"baudrate": 2400}},
+         "holding": _ONE_SENSOR},
+        "t.yaml",
+    )
+    assert (dev.modbus_id, dev.baudrate) == (9, 2400)
+
+
 def test_device_defaults_parsed():
     data = {
         "device": {
@@ -787,6 +824,57 @@ ERROR_CASES = [
         "bad_device_modbus_id",
         {"device": {"manufacturer": "A", "model": "X", "modbus_id": 256}},
         "device.modbus_id",
+    ),
+    (
+        "bad_connection_modbus_id",
+        {"device": {"manufacturer": "A", "model": "X", "connection": {"modbus_id": 256}}},
+        "device.connection.modbus_id",
+    ),
+    (
+        "modbus_id_given_twice",
+        {"device": {"manufacturer": "A", "model": "X", "modbus_id": 1,
+                    "connection": {"modbus_id": 1}}},
+        "modbus_id is given twice",
+    ),
+    (
+        "connection_not_a_mapping",
+        {"device": {"manufacturer": "A", "model": "X", "connection": [1]}},
+        "device.connection must be a mapping",
+    ),
+    (
+        "unknown_connection_key",
+        {"device": {"manufacturer": "A", "model": "X", "connection": {"databits": 8}}},
+        "unknown device.connection keys",
+    ),
+    (
+        "bad_connection_port",
+        {"device": {"manufacturer": "A", "model": "X", "connection": {"port": 0}}},
+        "device.connection.port",
+    ),
+    (
+        "bad_connection_baudrate",
+        {"device": {"manufacturer": "A", "model": "X", "connection": {"baudrate": "9600"}}},
+        "device.connection.baudrate",
+    ),
+    (
+        "bad_connection_bytesize",
+        {"device": {"manufacturer": "A", "model": "X", "connection": {"bytesize": 9}}},
+        "device.connection.bytesize",
+    ),
+    (
+        "bad_connection_stopbits",
+        {"device": {"manufacturer": "A", "model": "X", "connection": {"stopbits": 3}}},
+        "device.connection.stopbits",
+    ),
+    (
+        "bad_connection_parity",
+        {"device": {"manufacturer": "A", "model": "X", "connection": {"parity": "X"}}},
+        "device.connection.parity",
+    ),
+    (
+        "bad_connection_protocol",
+        {"device": {"manufacturer": "A", "model": "X", "connection": {"protocol": "udp"}}},
+        "device.connection.protocol",
     ),
     (
         "untested_not_a_boolean",

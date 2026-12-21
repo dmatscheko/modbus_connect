@@ -169,6 +169,42 @@ def test_device_block_merged():
     assert ir["device"]["manufacturer"] == "Acme"  # preserved
 
 
+def test_emit_moves_modbus_id_into_the_connection_block():
+    ir = aug.intermediate({"manufacturer": "Acme", "modbus_id": 20, "model": "X1"})
+    text = aug.emit(ir)
+    # where modbus_id stood, and no longer right under device:
+    assert "  manufacturer: Acme\n  connection:\n    modbus_id: 20\n  model: X1\n" in text
+    assert "\n  modbus_id" not in text
+
+
+def test_emit_writes_the_connection_block_in_one_order():
+    ir = aug.intermediate({
+        "manufacturer": "Acme", "model": "X1", "modbus_id": 3,
+        "connection": {"stopbits": 2, "parity": "N", "baudrate": 9600, "protocol": "rtu"},
+    })
+    text = aug.emit(ir)
+    assert (
+        "  connection:\n    protocol: rtu\n    modbus_id: 3\n    baudrate: 9600\n"
+        "    parity: N\n    stopbits: 2\n"
+    ) in text
+    assert yaml.safe_load(text)["device"]["connection"]["parity"] == "N"  # a string, not false
+
+
+def test_emit_refuses_modbus_id_given_twice():
+    ir = aug.intermediate({"manufacturer": "A", "model": "X", "modbus_id": 1,
+                           "connection": {"modbus_id": 2}})
+    with pytest.raises(ValueError, match="modbus_id is given twice"):
+        aug.emit(ir)
+
+
+def test_a_rule_with_modbus_id_at_the_older_place_replaces_the_sources_value():
+    ir = aug.intermediate({"manufacturer": "A", "model": "X",
+                           "connection": {"modbus_id": 1, "baudrate": 9600}})
+    aug.apply(ir, {"device": {"modbus_id": 5}})
+    assert ir["device"]["connection"] == {"modbus_id": 5, "baudrate": 9600}
+    assert "modbus_id" not in ir["device"]
+
+
 def test_none_spec_is_noop():
     ir = _ir()
     assert aug.apply(ir, None) is ir

@@ -220,8 +220,13 @@ Export/Import.
   *ticked* served register that is still unmapped (`state_class: measurement` on
   the ones that moved), and a `bad_addresses:` hint reduced to the few entries
   the integration's planner can act on — one per gap between mapped registers —
-  so the file stays small while producing the same reads. Refine the rest by hand
-  with the [device-file reference](../../docs/device_files.md).
+  so the file stays small while producing the same reads. The file's
+  [`device.connection`](../../docs/device_files.md#factory-connection-settings)
+  gets the device ID the device answered under, and the TCP port if it is not
+  502; values a loaded file already names are kept, since they are the device's
+  factory settings. The scanner writes no `protocol` and no serial settings: a
+  gateway hides both, so add them by hand. Refine the rest by hand with the
+  [device-file reference](../../docs/device_files.md).
 
 `support/modbus_cli.py` is the terminal counterpart for one-off probes, reads
 and writes; it imports nothing from the repository, so it can be copied to any

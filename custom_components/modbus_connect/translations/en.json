@@ -53,7 +53,7 @@
       },
       "connection_type": {
         "title": "Connection type",
-        "description": "How is {device} reached?",
+        "description": "How is {device} reached?{hint}",
         "menu_options": {
           "connection": "Network (Modbus TCP or RTU over TCP)",
           "serial": "Serial port (RS-485/RS-232 adapter)"
@@ -111,7 +111,7 @@
       },
       "reconfigure_connection_type": {
         "title": "Connection type",
-        "description": "How is {device} reached?",
+        "description": "How is {device} reached?{hint}",
         "menu_options": {
           "reconfigure_connection": "Network (Modbus TCP or RTU over TCP)",
           "reconfigure_serial": "Serial port (RS-485/RS-232 adapter)"

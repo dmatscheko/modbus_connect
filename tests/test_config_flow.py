@@ -4,12 +4,14 @@ from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 import probatio as vol  # the same schema library the flow uses
-from homeassistant.config_entries import SOURCE_RECONFIGURE, SOURCE_USER
-from homeassistant.const import CONF_NAME
+import pytest
+from homeassistant.config_entries import SOURCE_RECONFIGURE, SOURCE_USER, ConfigFlowResult
+from homeassistant.const import CONF_NAME, CONF_PORT
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from pytest_homeassistant.common import MockConfigEntry
 
+from custom_components.modbus_connect.client import DEFAULT_BAUDRATE
 from custom_components.modbus_connect.config_flow import _probe_span, _unique_id
 from custom_components.modbus_connect.const import (
     CONF_BAUDRATE,
@@ -171,6 +173,91 @@ async def test_device_file_defaults_prefill(hass: HomeAssistant) -> None:
     defaults = form_defaults(result)
     assert defaults[CONF_SLAVE_ID] == 42
     assert defaults[CONF_PREFIX] == "acme_pre"
+
+
+DEVICE_YAML_CONNECTION = """
+device:
+  manufacturer: Acme
+  model: X3
+  connection:
+    protocol: rtu
+    modbus_id: 17
+    port: 1502
+    baudrate: 19200
+    bytesize: 7
+    parity: E
+    stopbits: 2
+holding:
+  temperature:
+    address: 0
+    ha:
+      platform: sensor
+      name: Temperature
+"""
+
+
+async def _to_connection_type(hass: HomeAssistant, text: str) -> ConfigFlowResult:
+    write_device_file(hass, "acme_x3.yaml", text)
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_USER}
+    )
+    return await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_FILENAME: "acme_x3.yaml", CONF_NAME: ""}
+    )
+
+
+async def test_device_file_connection_prefills_the_network_form(hass: HomeAssistant) -> None:
+    result = await _to_connection_type(hass, DEVICE_YAML_CONNECTION)
+    result = await pick(hass, result, "connection")
+    defaults = form_defaults(result)
+    assert defaults[CONF_SLAVE_ID] == 17
+    assert defaults[CONF_PORT] == 1502
+
+
+async def test_device_file_connection_prefills_the_serial_form(hass: HomeAssistant) -> None:
+    result = await _to_connection_type(hass, DEVICE_YAML_CONNECTION)
+    with patch_ports():
+        result = await pick(hass, result, "serial")
+    defaults = form_defaults(result)
+    assert defaults[CONF_SLAVE_ID] == 17
+    assert defaults[CONF_BAUDRATE] == "19200"
+    assert defaults[CONF_BYTESIZE] == "7"
+    assert defaults[CONF_PARITY] == "e"
+    assert defaults[CONF_STOPBITS] == "2"
+
+
+async def test_baudrate_the_form_does_not_offer_is_not_prefilled(hass: HomeAssistant) -> None:
+    result = await _to_connection_type(
+        hass, DEVICE_YAML_CONNECTION.replace("baudrate: 19200", "baudrate: 14400")
+    )
+    with patch_ports():
+        result = await pick(hass, result, "serial")
+    assert form_defaults(result)[CONF_BAUDRATE] == str(DEFAULT_BAUDRATE)
+
+
+@pytest.mark.parametrize(
+    ("protocol", "language", "expected"),
+    [
+        ("rtu", "en", "serial port (RS-485/RS-232) only"),
+        ("rtu", "de-AT", "nur einen seriellen Anschluss"),
+        ("tcp", "en", "network port only"),
+        ("tcp", "fr", "network port only"),  # a language without a text of its own
+        ("tcp+rtu", "en", None),
+    ],
+)
+async def test_connection_type_says_which_ports_the_device_has(
+    hass: HomeAssistant, protocol: str, language: str, expected: str | None
+) -> None:
+    hass.config.language = language
+    result = await _to_connection_type(
+        hass, DEVICE_YAML_CONNECTION.replace("protocol: rtu", f"protocol: {protocol}")
+    )
+    hint = result["description_placeholders"]["hint"]
+    if expected is None:
+        assert hint == ""
+    else:
+        assert hint.startswith("\n\n")
+        assert expected in hint
 
 
 async def test_device_file_modbus_id_zero_prefills(hass: HomeAssistant) -> None:
@@ -640,7 +727,7 @@ async def test_connection_type_menu_shown(hass: HomeAssistant) -> None:
     assert result["step_id"] == "connection_type"
     assert result["menu_options"] == ["connection", "serial"]
     # strings.json says "How is {device} reached?" — the placeholder must be filled
-    assert result["description_placeholders"] == {"device": "Acme X1"}
+    assert result["description_placeholders"] == {"device": "Acme X1", "hint": ""}
 
 
 async def test_full_serial_flow(hass: HomeAssistant) -> None:

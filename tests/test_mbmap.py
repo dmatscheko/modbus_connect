@@ -60,18 +60,20 @@ def test_device_block_and_filename():
     assert conversion.filename == "mbmap-example-corp-em-100.yaml"
     assert conversion.data["device"] == {
         "manufacturer": "Example Corp", "model": "EM-100", "untested": True,
-        "modbus_id": 3, "max_register_read": 40,
+        "connection": {
+            "protocol": "rtu", "modbus_id": 3, "port": 1502, "baudrate": 19200,
+            "bytesize": 8, "parity": "E", "stopbits": 1,
+        },
+        "max_register_read": 40,
     }
     assert list(conversion.data) == ["device", "input"]  # device: stays first
     assert (conversion.status, conversion.revision, conversion.description) == (
         "official", 4, "A meter.")
-    assert conversion.connection == {
-        "port": 1502, "baudrate": 19200, "parity": "E", "bytesize": 8, "stopbits": 1,
-        "protocol": "rtu",
-    }
     assert (conversion.entities, conversion.registers, conversion.skipped) == (1, 1, 0)
     assert device.untested
     assert device.modbus_id == 3
+    assert (device.port, device.baudrate, device.bytesize) == (1502, 19200, 8)
+    assert (device.parity, device.stopbits, device.protocol) == ("E", 1, "rtu")
     assert device.max_read == 40
 
 
@@ -83,7 +85,15 @@ def test_read_limit_defaults_to_the_formats_125_and_bad_values_are_ignored():
     assert conversion.data["device"] == {
         "manufacturer": "Unknown", "model": "EM-100", "untested": True, "max_register_read": 125,
     }
-    assert conversion.connection == {}
+
+
+def test_a_device_with_both_ports_keeps_that_and_a_map_without_defaults_has_no_block():
+    register = [{"name": "A", "area": "holding", "address": 0, "type": "uint16"}]
+    both, device = convert(register, protocol="tcp+rtu")
+    assert both.data["device"]["connection"] == {"protocol": "tcp+rtu"}
+    assert device.protocol == "tcp+rtu"
+    none, _ = convert(register)
+    assert "connection" not in none.data["device"]
 
 
 def test_rendered_file_starts_with_the_header_as_comments():

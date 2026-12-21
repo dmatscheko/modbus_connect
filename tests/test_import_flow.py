@@ -218,6 +218,24 @@ async def test_import_a_large_map_with_a_choice_of_groups(hass: HomeAssistant, l
     assert form_defaults(result)[CONF_BAUDRATE] == "9600"
 
 
+async def test_a_second_device_of_the_saved_file_gets_the_same_defaults(
+    hass: HomeAssistant, library
+) -> None:
+    """The defaults are in the saved device file, not only in the flow that imported it."""
+    result = await start(hass)
+    result = await step(hass, result, {CONF_IMPORT_VENDOR: "Acme"})
+    result = await step(hass, result, {CONF_IMPORT_FILE: SMALL_PATH})
+    await step(hass, result, {})  # saved; this flow is left at the connection type
+
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    result = await step(hass, result, {CONF_FILENAME: "mbmap-acme-x-1.yaml", CONF_NAME: ""})
+    with patch("custom_components.modbus_connect.config_flow._list_serial_ports", return_value=[]):
+        result = await pick(hass, result, "serial")
+    defaults = form_defaults(result)
+    assert (defaults[CONF_SLAVE_ID], defaults[CONF_BAUDRATE]) == (7, "19200")
+    assert (defaults[CONF_PARITY], defaults["stopbits"]) == ("e", "2")
+
+
 OWN_FILE = (
     "device: {manufacturer: Mine, model: Edited}\n"
     "holding:\n  t: {address: 0, ha: {platform: sensor, name: T}}\n"

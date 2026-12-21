@@ -63,6 +63,7 @@ import yaml
 # and verdicts match runtime exactly.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from custom_components.modbus_connect import codec
+from custom_components.modbus_connect.importers.augment import with_connection
 from custom_components.modbus_connect.loader import _device_label
 from custom_components.modbus_connect.models import (
     BIT_TABLES,
@@ -1999,6 +2000,30 @@ def _reduce_bad_addresses(
     return out
 
 
+def _with_scanned_connection(scanner: Scanner, device: dict[str, Any]) -> dict[str, Any]:
+    """The device block with its ``connection`` settings: those of the loaded file
+    (a ``modbus_id`` right under ``device:`` moves into the block), and from a live
+    TCP connection on which the device has answered, its device ID and a TCP port
+    other than 502, where the file names none. The file's own values are the device's factory settings and stay; the
+    scanner only knows how the device was reached this time. Nothing is said about
+    ``protocol`` or the serial settings: a gateway hides both."""
+    device = with_connection(device)
+    conn = scanner.connection
+    if scanner.connected and conn.get("mode") == "tcp" and scanner._device_seen:
+        found: dict[str, Any] = {"modbus_id": int(conn["device_id"])}
+        if int(conn["port"]) != 502:
+            found["port"] = int(conn["port"])
+        merged = {**found, **(device.get("connection") or {})}
+        if "connection" not in device:
+            # after manufacturer and model, the place the bundled files use
+            device = {**{k: device[k] for k in ("manufacturer", "model")},
+                      "connection": merged,
+                      **{k: v for k, v in device.items() if k not in ("manufacturer", "model")}}
+        device["connection"] = merged
+        device = with_connection(device)  # the block's keys in their one order
+    return device
+
+
 def generate_device_yaml(scanner: Scanner, manufacturer: str, model: str,
                          addresses: list[int]) -> str:
     """Emit a valid device file from the editable mapping (every mapped entity, across
@@ -2010,6 +2035,7 @@ def generate_device_yaml(scanner: Scanner, manufacturer: str, model: str,
     device = dict(doc.get("device") or {})
     device["manufacturer"] = manufacturer or device.get("manufacturer") or "TODO"
     device["model"] = model or device.get("model") or "TODO"
+    device = _with_scanned_connection(scanner, device)
 
     sections: dict[str, dict[str, Any]] = {t: dict(doc.get(t) or {}) for t in TABLES}
     existing = {k for t in TABLES for k in sections[t]}

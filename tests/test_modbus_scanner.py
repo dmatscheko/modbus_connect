@@ -1876,3 +1876,60 @@ def test_decoded_views_reads_a_float32():
     views = {v["type"]: v["value"] for v in scanner.decoded_views([hi, lo])}
     assert views["float32"] == repr(42.5)
     assert "uint32" in views and "string" in views
+
+
+# --- the generated file's device.connection --------------------------------- #
+def _answering_gateway(monkeypatch, **connect):
+    monkeypatch.setattr(scanner, "pymodbus_reader", _fake_gateway(scanner.ReadResult([7])))
+    sc = scanner.Scanner(table="holding", start=0, count=4, max_read=4)
+    sc.connect(mode="tcp", host="gw.example", **connect)
+    return sc
+
+
+def _generated_device(sc):
+    if not sc.map_doc:  # a device file needs an entity
+        sc.load_device(
+            "device: {manufacturer: Acme, model: X}\n"
+            "holding:\n  t: {address: 0, ha: {platform: sensor, name: T}}\n", "x.yaml")
+    text = sc.generate_yaml("Acme", "X", [])
+    parse_device(yaml.safe_load(text), "gen.yaml")  # still a valid device file
+    return yaml.safe_load(text)["device"]
+
+
+def test_generate_writes_the_device_id_the_device_answered_under(monkeypatch):
+    sc = _answering_gateway(monkeypatch, port=502, device_id=20)
+    device = _generated_device(sc)
+    assert device["connection"] == {"modbus_id": 20}  # port 502 is the default: not written
+    assert list(device)[:3] == ["manufacturer", "model", "connection"]
+
+
+def test_generate_writes_a_tcp_port_other_than_502(monkeypatch):
+    sc = _answering_gateway(monkeypatch, port=1502, device_id=3)
+    assert _generated_device(sc)["connection"] == {"modbus_id": 3, "port": 1502}
+
+
+def test_generate_keeps_the_loaded_files_connection_and_moves_an_old_modbus_id(monkeypatch):
+    sc = _answering_gateway(monkeypatch, port=1502, device_id=3)
+    sc.load_device(
+        "device: {manufacturer: Acme, model: X, modbus_id: 9, connection: {baudrate: 19200}}\n"
+        "holding:\n  t: {address: 0, ha: {platform: sensor, name: T}}\n", "x.yaml")
+    device = _generated_device(sc)
+    # the file's factory ID stays; the port, which it does not name, is the scanned one
+    assert device["connection"] == {"modbus_id": 9, "port": 1502, "baudrate": 19200}
+    assert "modbus_id" not in device
+
+
+def test_generate_writes_no_connection_without_a_device_that_answered(monkeypatch):
+    # not connected at all
+    offline = scanner.Scanner(FakeDevice({0: 1}).read, table="holding", start=0, count=1, max_read=1)
+    assert "connection" not in _generated_device(offline)
+    # the demo device has no connection of its own
+    demo = scanner.Scanner(table="holding", start=0, count=4, max_read=4)
+    demo.connect(mode="demo")
+    assert "connection" not in _generated_device(demo)
+    # a gateway that accepts the connection, but no device answers under the ID
+    monkeypatch.setattr(scanner, "pymodbus_reader", _fake_gateway(
+        scanner.ReadResult(None, "no answer from device ID 1", no_device=True)))
+    silent = scanner.Scanner(table="holding", start=0, count=4, max_read=4)
+    silent.connect(mode="tcp", host="gw.example", port=502, device_id=1)
+    assert "connection" not in _generated_device(silent)

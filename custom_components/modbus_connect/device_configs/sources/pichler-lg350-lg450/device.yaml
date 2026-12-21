@@ -19,7 +19,8 @@ device:
   model: Lüftungsgerät LG 350 - LG 450
   max_register_read: 100
   prefix: Pichler LG
-  modbus_id: 20
+  connection:
+    modbus_id: 20
   max_read_gap: 64
   # basic is always on; standard is the everyday set (on by default); advanced and
   # the subsystem groups are opt-in. Every entity also carries a functional group.

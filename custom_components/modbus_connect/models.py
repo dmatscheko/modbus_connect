@@ -346,7 +346,16 @@ class DeviceDef:
     timeout: float | None = None
     retries: int | None = None
     request_delay: float | None = None
+    # The device's factory connection settings (``device.connection``). They
+    # only prefill the setup dialog; the entry holds what the user chose.
+    # ``protocol`` names the device's own ports: "tcp", "rtu" or "tcp+rtu".
     modbus_id: int | None = None  # factory-default Modbus device id
+    port: int | None = None  # TCP port
+    baudrate: int | None = None
+    bytesize: int | None = None
+    parity: str | None = None  # "N", "E" or "O"
+    stopbits: int | None = None
+    protocol: str | None = None
     prefix: str | None = None  # default entity-id prefix
     # Device-info templates, rendered once from the first read (see coordinator).
     sw_version: str | None = None

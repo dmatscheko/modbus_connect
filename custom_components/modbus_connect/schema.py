@@ -340,6 +340,7 @@ def _parse_device_block(ctx: _Ctx, device: dict[str, Any]) -> dict[str, Any]:
         "retries",
         "request_delay",
         "modbus_id",
+        "connection",
         "prefix",
         "sw_version",
         "hw_version",
@@ -372,11 +373,7 @@ def _parse_device_block(ctx: _Ctx, device: dict[str, Any]) -> dict[str, Any]:
         request_delay = _number_in_range(ctx, "device.request_delay", request_delay, 0, 5)
     bad_addresses = _parse_address_hints(ctx, device, "bad_addresses")
     boundaries = _parse_address_hints(ctx, device, "split_before")
-    modbus_id = device.get("modbus_id")
-    if modbus_id is not None:
-        modbus_id = _int_in_range(
-            ctx, "device.modbus_id", modbus_id, MODBUS_ID_MIN, MODBUS_ID_MAX
-        )
+    connection = _parse_connection(ctx, device)
     prefix = device.get("prefix")
     if prefix is not None and (not isinstance(prefix, str) or not prefix):
         raise ctx.fail("device.prefix must be a non-empty string")
@@ -404,11 +401,76 @@ def _parse_device_block(ctx: _Ctx, device: dict[str, Any]) -> dict[str, Any]:
         "timeout": timeout,
         "retries": retries,
         "request_delay": request_delay,
-        "modbus_id": modbus_id,
+        **connection,
         "prefix": prefix,
         "default_groups": default_groups,
         "group_labels": group_labels,
         **info,
+    }
+
+
+_CONNECTION_KEYS = (
+    "protocol", "modbus_id", "port", "baudrate", "bytesize", "parity", "stopbits"
+)
+_PROTOCOLS = ("tcp", "rtu", "tcp+rtu")
+_PARITIES = ("N", "E", "O")
+
+
+def _parse_connection(ctx: _Ctx, device: dict[str, Any]) -> dict[str, Any]:
+    """The device's factory connection settings: ``device.connection``. They
+    only prefill the setup dialog. ``device.modbus_id`` is the older place of
+    ``device.connection.modbus_id`` and is still read."""
+    block = device.get("connection")
+    if block is None:
+        block = {}
+    if not isinstance(block, dict):
+        raise ctx.fail("device.connection must be a mapping")
+    unknown = set(block) - set(_CONNECTION_KEYS)
+    if unknown:
+        raise ctx.fail(f"unknown device.connection keys: {sorted(unknown, key=str)}")
+    if "modbus_id" in device and "modbus_id" in block:
+        raise ctx.fail(
+            "modbus_id is given twice: keep device.connection.modbus_id, "
+            "remove device.modbus_id"
+        )
+    where = "device.connection"
+    modbus_id = block.get("modbus_id")
+    if "modbus_id" in device:
+        where, modbus_id = "device", device["modbus_id"]
+    if modbus_id is not None:
+        modbus_id = _int_in_range(
+            ctx, f"{where}.modbus_id", modbus_id, MODBUS_ID_MIN, MODBUS_ID_MAX
+        )
+    port = block.get("port")
+    if port is not None:
+        port = _int_in_range(ctx, "device.connection.port", port, 1, 65535)
+    baudrate = block.get("baudrate")
+    if baudrate is not None:
+        baudrate = _int_in_range(ctx, "device.connection.baudrate", baudrate, 1, 10_000_000)
+    bytesize = block.get("bytesize")
+    if bytesize is not None:
+        bytesize = _int_in_range(ctx, "device.connection.bytesize", bytesize, 7, 8)
+    stopbits = block.get("stopbits")
+    if stopbits is not None:
+        stopbits = _int_in_range(ctx, "device.connection.stopbits", stopbits, 1, 2)
+    parity = block.get("parity")
+    if parity is not None:
+        if not isinstance(parity, str) or parity.upper() not in _PARITIES:
+            raise ctx.fail(f"device.connection.parity must be N, E or O, got {parity!r}")
+        parity = parity.upper()
+    protocol = block.get("protocol")
+    if protocol is not None and protocol not in _PROTOCOLS:
+        raise ctx.fail(
+            f"device.connection.protocol must be one of {list(_PROTOCOLS)}, got {protocol!r}"
+        )
+    return {
+        "modbus_id": modbus_id,
+        "port": port,
+        "baudrate": baudrate,
+        "bytesize": bytesize,
+        "parity": parity,
+        "stopbits": stopbits,
+        "protocol": protocol,
     }
 
 

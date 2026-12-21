@@ -329,7 +329,21 @@ def _device_block() -> dict[str, Any]:
             "timeout": {"type": "number", "exclusiveMinimum": 0, "maximum": 60},
             "retries": {"type": "integer", "minimum": 0, "maximum": 10},
             "request_delay": {"type": "number", "minimum": 0, "maximum": 5},
+            # The older place of connection.modbus_id, still read.
             "modbus_id": {"type": "integer", "minimum": 0, "maximum": 255},
+            "connection": {
+                "type": "object",
+                "additionalProperties": False,
+                "properties": {
+                    "protocol": {"enum": ["tcp", "rtu", "tcp+rtu"]},
+                    "modbus_id": {"type": "integer", "minimum": 0, "maximum": 255},
+                    "port": {"type": "integer", "minimum": 1, "maximum": 65535},
+                    "baudrate": {"type": "integer", "minimum": 1, "maximum": 10000000},
+                    "bytesize": {"enum": [7, 8]},
+                    "parity": {"enum": ["N", "E", "O", "n", "e", "o"]},
+                    "stopbits": {"enum": [1, 2]},
+                },
+            },
             "prefix": {"type": "string", "minLength": 1},
             "sw_version": STRING,
             "hw_version": STRING,

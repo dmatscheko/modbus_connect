@@ -68,7 +68,9 @@ Then:
 
 After that the dialog continues with the connection, as for any other device
 file. The Modbus device ID, the TCP port and the serial settings are prefilled
-where the source states them.
+where the source states them. They are saved in the device file, as
+[`device.connection`](device_files.md#factory-connection-settings), so every
+further device set up with that file starts from the same values.
 
 Home Assistant needs internet access for the online steps only, and nothing
 about your installation is sent. The file is saved on your system; from then
@@ -191,7 +193,8 @@ device in the setup dialog; only the built file is.
 | `role` `firmware` / `serial` | the firmware version and serial number on the device page |
 | `read_alone`, `read_group` | `device.split_before` |
 | `group` | an entity group |
-| `unit_id`, `max_read_registers` | `device.modbus_id`, `device.max_register_read` |
+| `protocol`, `unit_id`, `port`, `baudrate`, `databits`, `parity`, `stopbits` | [`device.connection`](device_files.md#factory-connection-settings): `protocol`, `modbus_id`, `port`, `baudrate`, `bytesize`, `parity`, `stopbits` |
+| `max_read_registers` | `device.max_register_read` |
 | a name of more than 120 characters | shortened, with a note |
 
 A device with 30 entities or fewer gets no groups: everything is shown. A
