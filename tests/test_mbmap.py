@@ -1208,3 +1208,14 @@ def test_every_value_of_a_write_only_bit_field_can_be_written(scale, bit):
     (defn,) = parse_device(yaml.safe_load(text), "f.yaml").entities
     for raw in range(16):
         assert codec.encode(defn, raw * scale) == [raw << bit]
+
+
+def test_a_scale_factor_name_is_compared_like_the_name_it_names():
+    conversion, _ = convert(
+        [
+            {"name": "Power", "area": "holding", "address": 0, "type": "int16",
+             "scale_factor": "A  SF"},
+            {"name": "A  SF", "area": "holding", "address": 1, "type": "int16"},
+        ]
+    )
+    assert conversion.skipped == 0

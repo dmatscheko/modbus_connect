@@ -299,7 +299,7 @@ class _Converter:
         # scale_factor names an exponent register by its name; the first register
         # of that name counts. Those registers are read but not shown.
         self.exponent_names = {
-            r["scale_factor"]
+            _text(r["scale_factor"])
             for r in registers
             if isinstance(r, dict) and isinstance(r.get("scale_factor"), str)
         }
@@ -932,7 +932,7 @@ class _Converter:
             ha = self._sensor_ha(reg, 1, False)
         ha["name"] = self.unique_name(name, reg)
         template = {
-            "_pending": (raw_key, reg["scale_factor"], _tidy(scale), _tidy(offset), name, reg),
+            "_pending": (raw_key, _text(reg["scale_factor"]), _tidy(scale), _tidy(offset), name, reg),
             "ha": ha,
         }
         self._add_visible(reg, template)
