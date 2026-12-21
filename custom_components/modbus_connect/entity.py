@@ -345,17 +345,18 @@ class ModbusConnectTemplateEntity(CoordinatorEntity[ModbusConnectCoordinator]):
             payload = target.value_map[str(value)]
         elif target.template is not None:
             # e.g. a value scaled by a register: that register is read again
-            # now, and if it is missing nothing is written.
-            payload = await self.coordinator.async_render_fresh(
-                target.template, {"value": value}
-            )
-            if payload is None:
+            # right before the write, and if it is missing nothing is written.
+            defn = self.coordinator.entity_defs[target.entity]
+            if not await self.coordinator.async_write_rendered(
+                defn, target.template, {"value": value}
+            ):
                 raise self._action_error(
                     "no_value",
                     f"{self._tdef.key}: the '{name}' template gave no value for {value!r}",
                     action=name,
                     value=str(value),
                 )
+            return
         else:
             payload = value
         defn = self.coordinator.entity_defs[target.entity]

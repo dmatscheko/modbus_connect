@@ -938,7 +938,7 @@ async def test_action_template_reads_its_registers_again_before_writing(hass, mo
     assert len(client.written) == 1
 
 
-async def test_action_template_reread_reaches_the_entities_on_the_next_poll(hass, monkeypatch):
+async def test_action_template_reread_reaches_the_entities_at_once(hass, monkeypatch):
     doc = yaml.safe_load(SCALED_YAML)
     for key in ("limit_raw", "limit_sf"):
         doc["holding"][key]["scan_interval"] = 300
@@ -950,10 +950,133 @@ async def test_action_template_reread_reaches_the_entities_on_the_next_poll(hass
                          template_def(device, "limit"))
     client.values[("holding", 1)] = 0xFFFE
     await number.async_set_native_value(20.5)
-    # the exponent is not due for minutes, and is polled again all the same
-    await coordinator.async_refresh()
+    # the exponent is not due for minutes: what was read for the write is shown
     assert coordinator.data["limit_sf"] == -2
     assert number.native_value == 20.5
+    client.reads.clear()
+    await coordinator.async_refresh()
+    assert client.reads == []  # and is not fetched a second time
+
+
+async def test_action_template_rereads_what_a_read_register_entity_is_made_from(
+    hass, monkeypatch
+):
+    doc = yaml.safe_load(SCALED_YAML)
+    # the exponent is written at one address and read back at another
+    doc["holding"]["sf_readback"] = {"address": 5, "type": "int16", "internal": True}
+    doc["holding"]["limit_sf"] = {
+        "address": 1, "type": "int16", "read_register": "{{ sf_readback }}",
+        "ha": {"platform": "number", "min": -5, "max": 5},
+    }
+    device = parse_device(doc, "scaled.yaml")
+    client = FakeClient({0: 150, 5: 0xFFFF})
+    coordinator = await make_coordinator(hass, device, client, monkeypatch, FakeTime())
+    await coordinator.async_refresh()
+    number = make_entity(hass, ModbusConnectTemplateNumber, coordinator,
+                         template_def(device, "limit"))
+    client.values[("holding", 5)] = 0xFFFE  # tenths became hundredths
+    client.reads.clear()
+    await number.async_set_native_value(20.5)
+    assert client.written[-1] == (0, [2050])
+    assert (client.reads[0].start, client.reads[0].end) == (5, 6)
+    assert coordinator.data["limit_sf"] == -2 and coordinator.data["sf_readback"] == -2
+
+    # its register does not answer: the value counts as missing, nothing is written,
+    # and the entities keep what they had
+    client.fail_addresses = {5}
+    with pytest.raises(ServiceValidationError) as err:
+        await number.async_set_native_value(30)
+    assert err.value.translation_key == "no_value"
+    assert len(client.written) == 1
+    assert coordinator.data["limit_sf"] == -2
+
+
+async def test_action_template_reads_and_writes_in_one_hold_of_the_bus(hass, monkeypatch):
+    device = parse_device(yaml.safe_load(SCALED_YAML), "scaled.yaml")
+    client = FakeClient({0: 150, 1: 0xFFFF})
+    coordinator = await make_coordinator(hass, device, client, monkeypatch, FakeTime())
+    await coordinator.async_refresh()
+    number = make_entity(hass, ModbusConnectTemplateNumber, coordinator,
+                         template_def(device, "limit"))
+    events = []
+
+    class Lock:
+        async def __aenter__(self):
+            events.append("lock")
+
+        async def __aexit__(self, *exc):
+            events.append("unlock")
+
+    read_block, write_registers = client.read_block, client.write_registers
+
+    async def read(device_id, span):
+        events.append("read")
+        return await read_block(device_id, span)
+
+    async def write(*args, **kwargs):
+        events.append("write")
+        return await write_registers(*args, **kwargs)
+
+    client.lock, client.read_block, client.write_registers = Lock(), read, write
+    await number.async_set_native_value(20.5)
+    assert events[0] == "lock" and events[-1] == "unlock"
+    assert events.count("lock") == 1 and "write" in events and events[1] == "read"
+
+
+async def _scaled(hass, monkeypatch, doc, registers):
+    device = parse_device(doc, "scaled.yaml")
+    client = FakeClient(registers)
+    coordinator = await make_coordinator(hass, device, client, monkeypatch, FakeTime())
+    await coordinator.async_refresh()
+    number = make_entity(hass, ModbusConnectTemplateNumber, coordinator,
+                         template_def(device, "limit"))
+    return coordinator, client, number
+
+
+async def test_reread_shows_the_optimistic_default_like_a_poll(hass, monkeypatch):
+    doc = yaml.safe_load(SCALED_YAML)
+    doc["holding"]["mode"] = {
+        "address": 5, "map": {1: "one", 2: "two"}, "optimistic_default": "one",
+        "ha": {"platform": "select"},
+    }
+    doc["template"]["limit"]["set_value"]["value"] = "{{ 7 if mode != 'two' else 8 }}"
+    coordinator, client, number = await _scaled(hass, monkeypatch, doc, {0: 150, 1: 0, 5: 99})
+    await number.async_set_native_value(1)
+    assert client.written == [(0, [7])]
+    assert coordinator.data["mode"] == "one"
+
+
+async def test_reread_filters_a_spike_like_a_poll(hass, monkeypatch):
+    """Shown once, it would be what max_change compares the next values with."""
+    doc = yaml.safe_load(SCALED_YAML)
+    doc["holding"]["gain"] = {"address": 5, "max_change": 10, "scan_interval": 300,
+                              "ha": {"platform": "sensor"}}
+    doc["holding"]["total"] = {"address": 6, "never_resets": True, "scan_interval": 300,
+                               "ha": {"platform": "sensor"}}
+    doc["template"]["limit"]["set_value"]["value"] = "{{ gain if total is number else none }}"
+    coordinator, client, number = await _scaled(
+        hass, monkeypatch, doc, {0: 150, 1: 0, 5: 100, 6: 50}
+    )
+    client.values[("holding", 5)] = 60000
+    client.values[("holding", 6)] = 3
+    await number.async_set_native_value(1)
+    assert (coordinator.data["gain"], coordinator.data["total"]) == (100, 50)
+    client.values[("holding", 5)] = 101
+    await number.async_set_native_value(1)
+    assert coordinator.data["gain"] == 101
+
+
+async def test_reread_reaches_the_entities_linked_to_the_register(hass, monkeypatch):
+    doc = yaml.safe_load(SCALED_YAML)
+    doc["holding"]["limit_sf"]["scan_interval"] = 300
+    doc["holding"]["shown"] = {  # not named by the template, but made from what it names
+        "address": 9, "type": "int16", "read_register": "{{ limit_sf }}",
+        "ha": {"platform": "number", "min": -9, "max": 9},
+    }
+    coordinator, client, number = await _scaled(hass, monkeypatch, doc, {0: 150, 1: 0xFFFF})
+    client.values[("holding", 1)] = 0xFFFE
+    await number.async_set_native_value(2)
+    assert (coordinator.data["limit_sf"], coordinator.data["shown"]) == (-2, -2)
 
 
 async def test_action_template_does_not_see_an_optimistic_default(hass, monkeypatch):

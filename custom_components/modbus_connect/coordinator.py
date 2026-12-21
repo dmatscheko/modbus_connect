@@ -338,7 +338,7 @@ class ModbusConnectCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # device file holds compiles once, whichever entity renders it.
         self._templates: dict[str, Template] = {}
         # Per value template of an action: the polled keys it names.
-        self._fresh_keys: dict[str, list[str]] = {}
+        self._fresh_keys: dict[str, tuple[list[str], list[str]]] = {}
         # Templates whose failure was logged (once each), and per template the
         # entity keys it names.
         self._failed_templates: set[str] = set()
@@ -764,45 +764,61 @@ class ModbusConnectCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             err,
         )
 
-    async def async_render_fresh(self, source: str, variables: dict[str, Any]) -> Any:
-        """Render an action's ``value`` template over registers read just now.
+    async def _read_fresh(self, source: str) -> tuple[dict[str, Any], set[str]]:
+        """Read again the registers an action's ``value`` template names (the
+        client lock is held and connected).
 
         What is written is computed from other registers (a scale the device
-        keeps in a register), and a value from the last poll may be stale: the
-        registers the template names are read again first. One that cannot be
-        read counts as missing, so a template that checks its inputs writes
-        nothing. ``variables`` are added to the values (``value``, the UI value).
+        keeps in a register), and a value from the last poll may be stale. A
+        ``read_register`` entity the template names has no register of its own
+        to read: the polled registers it is computed from are read, and it is
+        computed anew.
+
+        Returns the values to render over and the keys that were read (see
+        _published). A register that cannot be read counts as missing in the
+        first, so a template that checks its inputs writes nothing, and is left
+        out of the second: the entities keep what the last poll brought.
         """
         names = self._fresh_keys.get(source)
         if names is None:
-            polled = {key for key, defn in self.entity_defs.items() if defn.polls}
-            names = self._fresh_keys[source] = (
-                sorted(set(_key_pattern(polled).findall(source))) if polled else []
-            )
+            named = set(_key_pattern(set(self.entity_defs)).findall(source))
+            links = sorted(key for key in named if key in self._link_sources)
+            polled = {key for key in named if self.entity_defs[key].polls}
+            for key in links:
+                polled |= self._link_sources[key][0]
+            names = self._fresh_keys[source] = (sorted(polled), links)
+        values: dict[str, Any] = {}
+        read: set[str] = set()
+        for name in names[0]:
+            defn = self.entity_defs[name]
+            try:
+                self._store(defn.span, await self.client.read_block(self.device_id, defn.span))
+            except ReadError as err:
+                _LOGGER.debug("%s: pre-write read of %s failed: %s", self.name, name, err)
+                values[name] = None
+            else:
+                read.add(name)
+                # Not the optimistic default: what is written must come from
+                # what the device holds, not from a guess.
+                values[name] = self._decode(defn)
+        data = {**(self.data or {}), **values}
+        for name in names[1]:
+            values[name] = self._render_link(self.entity_defs[name], data)
+        return values, read
+
+    def _published(self, read: set[str]) -> dict[str, Any]:
+        """The current data with what was just read for a write, as a poll of
+        those registers would show it: with the optimistic default, through the
+        max_change and never_resets filters, and with the read_register
+        entities that take their value from them."""
         data = dict(self.data) if self.data else {}
-        if names:
-            async with self.client.lock:
-                if not await self.client.ensure_connected():
-                    raise self._cannot_connect()
-                for name in names:
-                    defn = self.entity_defs[name]
-                    try:
-                        self._store(
-                            defn.span, await self.client.read_block(self.device_id, defn.span)
-                        )
-                    except ReadError as err:
-                        _LOGGER.debug("%s: pre-write read of %s failed: %s", self.name, name, err)
-                        data[name] = None
-                    else:
-                        # Not the optimistic default: what is written must
-                        # come from what the device holds, not from a guess.
-                        data[name] = self._decode(defn)
-                        # The entities show the value of the last poll until
-                        # theirs comes round (possibly minutes): make it due,
-                        # so the next refresh brings them what was just read.
-                        if name in self._next_due:
-                            self._next_due[name] = 0.0
-        return self.render(source, {**data, **variables})
+        for key in read:
+            defn = self.entity_defs[key]
+            data[key] = self._postprocess(defn, data.get(key), self._decoded_or_default(defn))
+        for defn in self._linked:
+            if not self._link_sources[defn.key][0].isdisjoint(read):
+                data[defn.key] = self._render_link(defn, data)
+        return data
 
     def _render_info(self, source: str | None) -> str | None:
         """Render one device-info template; None if absent, failing, or still
@@ -1435,23 +1451,47 @@ class ModbusConnectCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         problem, not a write failure: it is logged and counted as a failed read,
         and the written value shows until the next poll verifies it.
         """
+        await self._write(defn, value, None)
+
+    async def async_write_rendered(
+        self, defn: EntityDef, source: str, variables: dict[str, Any]
+    ) -> bool:
+        """Write what an action's ``value`` template yields, like async_write.
+
+        The registers the template names are read again first, in the same
+        hold of the bus as the write: nothing else can change them in between.
+        ``variables`` are added to the values (``value``, the UI value). Returns
+        False, with nothing written, when the template yields nothing.
+        """
+        return await self._write(defn, None, (source, variables))
+
+    async def _write(
+        self, defn: EntityDef, value: Any, rendered: tuple[str, dict[str, Any]] | None
+    ) -> bool:
         confirmed: Any = None
         written = False
+        read: set[str] = set()
         try:
             async with self.client.lock:
                 if not await self.client.ensure_connected():
                     raise self._cannot_connect()
-                value, wrote = await self._perform_write(defn, value)
-                written = True
-                if wrote and defn.key in self._link_sources:
-                    # Fetch the device's own read-back on the next tick rather
-                    # than whenever its (possibly slow) interval comes round.
-                    for key in self._link_sources[defn.key][0]:
-                        self._next_due[key] = 0.0
-                if not wrote:
-                    confirmed = self._decoded_or_default(defn)  # just read
-                elif defn.platform != "button":
-                    confirmed = await self._confirm_write(defn, value)
+                if rendered is not None:
+                    values, read = await self._read_fresh(rendered[0])
+                    value = self.render(
+                        rendered[0], {**(self.data or {}), **values, **rendered[1]}
+                    )
+                if value is not None or rendered is None:
+                    value, wrote = await self._perform_write(defn, value)
+                    written = True
+                    if wrote and defn.key in self._link_sources:
+                        # Fetch the device's own read-back on the next tick rather
+                        # than whenever its (possibly slow) interval comes round.
+                        for key in self._link_sources[defn.key][0]:
+                            self._next_due[key] = 0.0
+                    if not wrote:
+                        confirmed = self._decoded_or_default(defn)  # just read
+                    elif defn.platform != "button":
+                        confirmed = await self._confirm_write(defn, value)
         except (ReadError, WriteError, codec.CodecError) as err:
             if not written:
                 raise HomeAssistantError(
@@ -1470,11 +1510,15 @@ class ModbusConnectCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             )
             confirmed = value
 
-        if defn.platform != "button":
-            data = dict(self.data) if self.data else {}
-            data[defn.key] = confirmed
+        publish = written and defn.platform != "button"
+        if publish or read:
+            # What was read for the template is shown at once as well.
+            data = self._published(read)
+            if publish:
+                data[defn.key] = confirmed
             # Not async_set_updated_data: that also reschedules the next poll,
             # so writes arriving faster than the poll interval (an automation
             # steering a setpoint) would postpone polling indefinitely.
             self.data = data
             self.async_update_listeners()
+        return written

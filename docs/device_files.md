@@ -748,9 +748,12 @@ template:
 ```
 
 The registers the template names are read again right before the write, so
-what is written never rests on a value from the last poll. One that cannot be
-read then counts as missing; a template that checks its inputs, as above,
-writes nothing in that case. They also stay polled while the entity is shown.
+what is written never rests on a value from the last poll. For a
+`read_register` entity these are the registers its own template reads. Nothing
+else uses the connection between that read and the write, and the entities
+show the values just read at once. A register that cannot be read then counts
+as missing; a template that checks its inputs, as above, writes nothing in
+that case. They also stay polled while the entity is shown.
 Do not give an entity the key `value` if a template of this kind should read
 it.
 
