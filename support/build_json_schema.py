@@ -247,7 +247,13 @@ def _template_entry() -> dict[str, Any]:
                 },
             }
         )
-    return {"type": "object", "required": ["ha"], "allOf": variants}
+    return {
+        "type": "object",
+        "required": ["ha"],
+        # Here too: no variant applies to a platform that is missing or unknown.
+        "properties": {"ha": {"$ref": "#/definitions/template_ha"}},
+        "allOf": variants,
+    }
 
 
 def _entity(bit_table: bool) -> dict[str, Any]:

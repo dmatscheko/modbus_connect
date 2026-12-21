@@ -165,3 +165,13 @@ def test_schema_and_parser_agree(validator, sections, valid):
     else:
         with pytest.raises(DeviceSchemaError):
             parse_device(parsed, "t.yaml")
+
+
+@pytest.mark.parametrize(
+    "entry", [{"ha": {"platform": "sensr"}, "stat": 1}, {"ha": {"name": "x"}},
+              {"ha": {"platform": "valve"}}]
+)
+def test_schema_rejects_a_template_without_a_known_platform(validator, entry):
+    doc = {"device": {"manufacturer": "A", "model": "X"},
+           "holding": {"t": {"address": 1, "ha": {"platform": "sensor"}}}, "template": {"x": entry}}
+    assert list(validator.iter_errors(doc))

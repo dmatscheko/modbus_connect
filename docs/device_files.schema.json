@@ -2326,6 +2326,11 @@
       "required": [
         "ha"
       ],
+      "properties": {
+        "ha": {
+          "$ref": "#/definitions/template_ha"
+        }
+      },
       "allOf": [
         {
           "if": {
