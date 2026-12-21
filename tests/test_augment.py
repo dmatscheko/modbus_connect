@@ -503,3 +503,10 @@ def test_a_users_folder_wins_over_a_bundled_one_for_the_same_import(tmp_path):
     (tmp_path / "user" / "a-broken" / "augment.yaml").write_bytes("a: ä".encode("latin-1"))
     sources = aug.Sources(bundled=tmp_path / "bundled", user=tmp_path / "user")
     assert sources.find("mbmap", "x.json") == "my-x"
+
+
+def test_the_options_of_a_template_select_keep_their_translations():
+    ir = _ir()
+    aug.add_entity(ir, "template", "mode", options=["Foo", "2"], ha={"platform": "select"})
+    enum_like, _names = aug._collect_translatable(ir)
+    assert "Foo" in enum_like and "2" not in enum_like

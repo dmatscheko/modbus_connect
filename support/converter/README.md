@@ -115,8 +115,8 @@ examples.
 ## Translations
 
 Human-facing strings (device model, group labels, entity and template names,
-`map:`/`flags:` values) carry per-language text; the integration resolves them at
-load against Home Assistant's language, falling back to English and then the
+`map:`/`flags:` values, the `options:` of a template select) carry per-language
+text; the integration resolves them at load against Home Assistant's language, falling back to English and then the
 source string. The inputs here are **lists of `{lang: text}` units**, matched to
 a source string by **any** of their language values — one unit
 `{de: Kühlen, en: Cool}` serves a German-sourced and an English-sourced device

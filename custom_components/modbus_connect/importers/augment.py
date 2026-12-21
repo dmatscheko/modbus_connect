@@ -883,7 +883,8 @@ def _worth_translating(text: str) -> bool:
 def _collect_translatable(ir: dict[str, Any]) -> tuple[list[str], list[str]]:
     """Every human-facing string the integration localizes, in first-seen order,
     split into ``(enum_like, names)``. ``enum_like`` — the device model, group
-    labels, and ``map:``/``flags:`` values — drives states, group switches, and
+    labels, ``map:``/``flags:`` values, and a template select's ``options:`` —
+    drives states, group switches, and
     template ``key()`` comparisons, so untranslated ones are worth listing;
     ``names`` (entity/template display names) are display-only. Pure numeric value
     labels are skipped (nothing to translate)."""
@@ -903,6 +904,8 @@ def _collect_translatable(ir: dict[str, Any]) -> tuple[list[str], list[str]]:
         for block in ("map", "flags"):
             for value in (entity.get(block) or {}).values():
                 add(enum_like, value)
+        for option in _as_list(entity.get("options")):
+            add(enum_like, option)
     for shared in enum_like:  # a string used both ways counts as enum_like
         names.pop(shared, None)
     return list(enum_like), list(names)

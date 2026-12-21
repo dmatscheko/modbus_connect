@@ -929,7 +929,8 @@ stay the lookup keys, so you keep authoring in one language (typically
 English) and the catalog supplies the rest.
 
 **What is translated:** the device `model`, `group_labels`, every
-entity/template `ha: name`, and `map:` / `flags:` values.
+entity/template `ha: name`, `map:` / `flags:` values, and a template select's
+`options:`.
 
 **What is not:** `manufacturer` (a brand), `prefix`, and entity keys — those
 must stay stable because they seed entity IDs.
