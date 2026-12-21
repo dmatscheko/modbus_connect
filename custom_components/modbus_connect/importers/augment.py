@@ -121,14 +121,15 @@ class Sources:
         return self.imports(importer).get(file)
 
     def imports(self, importer: str) -> dict[str, str]:
-        """``{file: slug}`` of every folder whose rules apply to ``importer``."""
+        """``{file: slug}`` of every folder whose rules apply to ``importer``;
+        a folder of the user's wins over a bundled one that names the same file."""
         found: dict[str, str] = {}
-        for slug in self.slugs():
+        for slug in sorted(self.slugs(), key=lambda slug: not self.is_user(slug)):
             if self.is_owned(slug):
                 continue  # its augment.yaml, if any, belongs to the device.yaml next to it
             try:
                 spec = self.spec(slug)
-            except (OSError, yaml.YAMLError):
+            except (OSError, ValueError, yaml.YAMLError):  # ValueError: not UTF-8
                 continue
             source = spec.get("source") if isinstance(spec, dict) else None
             if isinstance(source, dict) and source.get("importer") == importer:

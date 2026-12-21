@@ -466,3 +466,15 @@ def test_rules_do_not_see_disabled_entities():
                            {"group": ["g"], "where": {"table": "holding"}}]})
     assert "groups" not in ir["_disabled"]["holding"][0]
     assert "#   cmd:" in aug.emit(ir)
+
+
+def test_a_users_folder_wins_over_a_bundled_one_for_the_same_import(tmp_path):
+    rules = "source: {importer: mbmap, file: x.json}\n"
+    for root, slug in (("bundled", "acme-x"), ("user", "my-x")):
+        (tmp_path / root / slug).mkdir(parents=True)
+        (tmp_path / root / slug / "augment.yaml").write_text(rules, encoding="utf-8")
+    # a folder that cannot be read concerns no other device
+    (tmp_path / "user" / "a-broken").mkdir()
+    (tmp_path / "user" / "a-broken" / "augment.yaml").write_bytes("a: ä".encode("latin-1"))
+    sources = aug.Sources(bundled=tmp_path / "bundled", user=tmp_path / "user")
+    assert sources.find("mbmap", "x.json") == "my-x"
