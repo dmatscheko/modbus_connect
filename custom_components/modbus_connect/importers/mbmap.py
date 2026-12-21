@@ -654,7 +654,10 @@ class _Converter:
         self._swap(reg, entity, wide=bits > 16)
         width: int | None = None
         bit = parse_int(reg.get("bit"))
-        if bit is not None and signed is False:
+        if bit is not None:
+            if signed is None:
+                # A float has no bits to pick, and the whole value would be wrong.
+                raise _Skip("is a bit field of a float register")
             width = parse_int(reg.get("bits")) or 1
             if bit < 0 or width < 1 or bit + width > bits:
                 raise _Skip("has a bit field that does not fit its register")

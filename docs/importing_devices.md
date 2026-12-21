@@ -225,6 +225,7 @@ of them with the reason.
   [below](#mbmap-write-only-bit-fields).
 - **A string longer than 125 registers**, which no single Modbus read can
   hold.
+- **A bit or bit field of a float register**: a float has no bits to pick.
 - **A register the map describes incompletely or wrongly** — no address, an
   address past 65535, a string without a length, a scale factor that names no
   register.

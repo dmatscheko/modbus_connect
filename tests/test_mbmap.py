@@ -359,6 +359,9 @@ def test_bit_fields():
             {"name": "Wide", "area": "holding", "address": 103, "type": "uint32", "bit": 20,
              "bits": 4, "access": "RW"},
             {"name": "Signed", "area": "holding", "address": 105, "type": "int16", "bit": 2},
+            {"name": "Signed field", "area": "holding", "address": 108, "type": "int16",
+             "bit": 12, "bits": 4, "access": "RW"},
+            {"name": "Float", "area": "holding", "address": 109, "type": "float32", "bit": 2},
             {"name": "Blind", "area": "holding", "address": 106, "type": "uint16", "bit": 2,
              "access": "W"},
             {"name": "Overflow", "area": "holding", "address": 107, "type": "uint16", "bit": 14,
@@ -376,8 +379,19 @@ def test_bit_fields():
     wide = entity_of(conversion, "wide")  # a masked write needs a single register
     assert wide["ha"]["platform"] == "sensor"
     assert "read_modify_write" not in wide
-    assert "mask" not in entity_of(conversion, "signed")
-    assert conversion.skipped == 2
+    # a field of a signed register is a field all the same, never the whole register
+    assert entity_of(conversion, "signed")["mask"] == 0x0004
+    assert codec.decode(defn_of(device, "signed"), [0xFFFB]) == 0
+    field = entity_of(conversion, "signed_field")
+    assert (field["mask"], field["read_modify_write"]) == (0xF000, True)
+    assert (field["ha"]["min"], field["ha"]["max"]) == (0, 15)
+    signed_field = defn_of(device, "signed_field")
+    assert codec.decode(signed_field, [0xA123]) == 10
+    assert codec.encode(signed_field, 5, current_raw=0xA123) == [0x5123]
+    # a float has no bits to pick
+    assert [d.key for d in device.entities if d.key == "float"] == []
+    assert any("bit field of a float register" in note for note in conversion.notes)
+    assert conversion.skipped == 3
 
 
 def test_translation_tables():
