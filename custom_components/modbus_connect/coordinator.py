@@ -1165,15 +1165,15 @@ class ModbusConnectCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         remember its filler addresses as holes — but only on the HOLE_AFTER-th
         consecutive miss of the same filler (a single miss is as likely a transient
         timeout, and a fragmented plan costs a read on every later cycle), and never
-        for a block whose entities are all known alive: the device has served
-        exactly this read before, so the miss cannot be a rejected address."""
+        for filler the device has served before (_clear keeps its words): then
+        the miss cannot be a rejected address."""
         filler = frozenset(bridged_addresses(block, needed))
         if not filler:
             return
-        if {e.key for e in self._readers if e.span in needed} <= self.alive:
+        if filler <= self._cache.keys():
             self._bridge_strikes.pop(filler, None)
             _LOGGER.debug(
-                "%s: bridged read %s failed, but its entities are known alive; "
+                "%s: bridged read %s failed, but its filler was served before; "
                 "keeping the bridge",
                 self.name,
                 block,

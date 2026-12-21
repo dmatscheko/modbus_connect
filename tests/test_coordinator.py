@@ -2065,3 +2065,28 @@ async def test_quarantined_register_is_not_bridged_across(hass, monkeypatch):
     ft.now += 30
     await coordinator.async_refresh()
     assert client.reads == [Span("holding", 0, 3)]
+
+
+async def test_a_refused_bridge_is_learned_with_mixed_intervals(hass, monkeypatch):
+    """The entities are alive through the reads without the bridge; that says
+    nothing about the address between them, which the device refuses."""
+    ft = FakeTime()
+    client = FakeClient({0: 1, 5: 2, 10: 3})
+    client.fail_addresses = {3}
+    client.illegal = True
+    device = make_device(
+        sensor("a", 0, scan_interval=10),
+        sensor("b", 5, scan_interval=20),
+        sensor("c", 10, scan_interval=30),
+    )
+    coordinator = await make_coordinator(hass, device, client, monkeypatch, ft)
+    for _ in range(7):
+        await coordinator.async_refresh()
+        ft.now += 10
+    assert ("holding", 3) in coordinator.holes
+    client.reads.clear()
+    for _ in range(6):
+        await coordinator.async_refresh()
+        ft.now += 10
+    assert not [span for span in client.reads if span.start <= 3 < span.end]
+    assert coordinator.data == {"a": 1, "b": 2, "c": 3}
