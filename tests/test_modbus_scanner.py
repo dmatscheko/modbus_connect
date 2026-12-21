@@ -2079,3 +2079,12 @@ def test_importing_a_project_of_another_device_disconnects():
     sc.load_state({**project, "connection": other})
     assert not sc.connected
     assert (sc.connection["host"], sc.connection["device_id"]) == ("gw-old", 5)
+
+
+def test_a_duplicate_key_is_refused_as_in_home_assistant():
+    sc = scanner.Scanner(None, table="holding", start=0, count=4, max_read=4)
+    with pytest.raises(yaml.YAMLError, match="duplicate key 'x'"):
+        sc.load_device(
+            "device: {manufacturer: A, model: B}\nholding:\n"
+            "  x: {address: 1, ha: {platform: sensor}}\n"
+            "  x: {address: 2, ha: {platform: sensor}}\n", "dup.yaml")

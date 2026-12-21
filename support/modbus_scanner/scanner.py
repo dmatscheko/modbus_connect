@@ -67,7 +67,7 @@ import yaml
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from custom_components.modbus_connect import codec
 from custom_components.modbus_connect.importers.augment import with_connection
-from custom_components.modbus_connect.loader import _device_label
+from custom_components.modbus_connect.loader import _device_label, load_yaml
 from custom_components.modbus_connect.models import (
     BIT_TABLES,
     PROTOCOL_MAX_BITS,
@@ -1430,7 +1430,7 @@ class Scanner:
         ``additive`` while anything is loaded, keep everything and stack the file underneath
         as a read-only comparison overlay (with nothing loaded yet, additive is a plain load).
         Raises DeviceSchemaError / yaml.YAMLError on a bad file (the current state is kept)."""
-        doc = yaml.safe_load(yaml_text)
+        doc = load_yaml(yaml_text)
         if not isinstance(doc, dict):
             raise DeviceSchemaError("device file must be a YAML mapping")
         if additive and (self.device is not None or self.additional):
