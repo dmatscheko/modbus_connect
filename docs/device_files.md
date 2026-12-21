@@ -490,8 +490,15 @@ each), a number too large for the float type.
 **`duplicate_as_sensor`** — Also create a read-only sensor twin of this
 writable entity (any writing platform except `button`), so its history lands
 in the recorder/long-term statistics. The twin is named after the entity with
-"(sensor)" added. A numeric twin is a `measurement`, unless its device class
+"(sensor)" added and has the unique id `<key>_sensor`, so no sensor of the file
+may have that key. A numeric twin is a `measurement`, unless its device class
 is a total (`energy`, `volume`, …), which gets no state class.
+
+Keys double as unique ids, and a few ids are taken by entities every device
+gets: the sensors `failed_reads` and `reads_per_refresh`, the binary sensor
+`read_failures`, the button `remove_hidden_entities`, the switch
+`show_all_entities` and a switch `group_<name>` per group. A file in which two
+entities of one platform would get the same id is refused.
 
 **`internal`** — Poll and decode this register for the `template:` section
 only — **no Home Assistant entity is created**. So it has no `ha:` block, and

@@ -297,6 +297,7 @@ def _parse_device(ctx: _Ctx, data: Any, language: str) -> DeviceDef:
     entities = _parse_sections(ctx, data)
     templates = _parse_templates(ctx, data, entities)
     _check_unique_names(ctx, entities, templates)
+    _check_unique_ids(ctx, entities, templates)
 
     declared_groups = {g for e in entities for g in e.groups} | {
         g for t in templates for g in t.groups
@@ -562,6 +563,53 @@ def _parse_sections(ctx: _Ctx, data: dict[str, Any]) -> list[EntityDef]:
             f"no entities defined (add one of the {'/'.join(TABLES)} sections)"
         )
     return entities
+
+
+# The unique-id suffixes of the entities every device gets besides those of
+# its file (the Configuration device), per platform.
+_OWN_ENTITY_IDS = {
+    "sensor": {"reads_per_refresh", "failed_reads"},
+    "binary_sensor": {"read_failures"},
+    "button": {"remove_hidden_entities"},
+    "switch": {"show_all_entities"},
+}
+
+
+def _check_unique_ids(
+    ctx: _Ctx, entities: list[EntityDef], templates: list[TemplateDef]
+) -> None:
+    """No two entities of one platform may end up with the same unique id.
+
+    A key is the id of its entity, but ids are also made up: ``<key>_sensor``
+    for a ``duplicate_as_sensor`` twin, ``group_<name>`` for a group's switch,
+    and a few fixed ones. Home Assistant drops the second entity of a pair
+    with one id, so such a file would load with an entity missing.
+    """
+    taken: dict[tuple[str, str], str] = {
+        (platform, suffix): "an entity every device has"
+        for platform, suffixes in _OWN_ENTITY_IDS.items()
+        for suffix in suffixes
+    }
+    groups = {g for e in entities for g in e.groups} | {g for t in templates for g in t.groups}
+    for group in sorted(groups - {BASIC_GROUP}):  # always on, so it has no switch
+        taken["switch", f"group_{group}"] = f"the switch of the group '{group}'"
+
+    def claim(platform: str, unique: str, what: str) -> None:
+        other = taken.setdefault((platform, unique), what)
+        if other is not what:
+            raise ctx.fail(
+                f"{what} and {other} would both be the {platform} '{unique}'; "
+                "rename one of the keys"
+            )
+
+    for entity in entities:
+        if entity.internal:
+            continue
+        claim(entity.platform, entity.key, f"entity '{entity.key}'")
+        if entity.duplicate_as_sensor:
+            claim("sensor", f"{entity.key}_sensor", f"the sensor twin of '{entity.key}'")
+    for template in templates:
+        claim(template.platform, template.key, f"template '{template.key}'")
 
 
 def _check_unique_names(

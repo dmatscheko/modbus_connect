@@ -481,9 +481,71 @@ def test_entity_key_that_templates_could_not_see_is_refused(key):
     assert parse_device(data, "t.yaml").templates[0].key == key
 
 
+SENSOR = {"platform": "sensor"}
+
+
 def test_number_on_a_coil_is_refused():
     with pytest.raises(DeviceSchemaError, match="a number needs a register, not a coil"):
         parse_device(doc("coil", x={"address": 1, "ha": NUMBER}), "t.yaml")
+
+
+@pytest.mark.parametrize(
+    ("holding", "match"),
+    [
+        (
+            {"x": {"address": 1, "duplicate_as_sensor": True, "ha": NUMBER},
+             "x_sensor": {"address": 2, "ha": SENSOR}},
+            "entity 'x_sensor' and the sensor twin of 'x' would both be the sensor 'x_sensor'",
+        ),
+        (
+            {"failed_reads": {"address": 1, "ha": SENSOR}},
+            "entity 'failed_reads' and an entity every device has would both be the sensor",
+        ),
+        (
+            {"reads_per_refresh": {"address": 1, "ha": SENSOR}},
+            "would both be the sensor 'reads_per_refresh'",
+        ),
+        (
+            {"read_failures": {"address": 1, "ha": {"platform": "binary_sensor"}}},
+            "would both be the binary_sensor 'read_failures'",
+        ),
+        (
+            {"show_all_entities": {"address": 1, "ha": {"platform": "switch"}}},
+            "would both be the switch 'show_all_entities'",
+        ),
+        (
+            {"group_pumps": {"address": 1, "ha": {"platform": "switch"}},
+             "a": {"address": 2, "groups": ["pumps"], "ha": SENSOR}},
+            "entity 'group_pumps' and the switch of the group 'pumps' would both be the switch",
+        ),
+    ],
+)
+def test_two_entities_with_one_unique_id_are_refused(holding, match):
+    with pytest.raises(DeviceSchemaError, match=match):
+        parse_device(doc(**holding), "t.yaml")
+
+
+def test_the_basic_group_has_no_switch_to_collide_with():
+    parse_device(
+        doc("coil", group_basic={"address": 1, "groups": ["basic"], "ha": {"platform": "switch"}}),
+        "t.yaml",
+    )
+
+
+def test_equal_ids_on_different_platforms_are_fine():
+    dev = parse_device(
+        doc(
+            # the same words, but another platform or an entity that is never created
+            failed_reads={"address": 1, "ha": NUMBER},
+            read_failures={"address": 2, "ha": SENSOR},
+            group_pumps={"address": 3, "ha": SENSOR},
+            x={"address": 4, "duplicate_as_sensor": True, "ha": NUMBER},
+            x_sensor={"address": 5, "internal": True},
+            a={"address": 6, "groups": ["pumps"], "ha": SENSOR},
+        ),
+        "t.yaml",
+    )
+    assert len(dev.entities) == 6
 
 
 @pytest.mark.parametrize(
