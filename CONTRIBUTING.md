@@ -129,8 +129,10 @@ All three must pass; CI runs the same commands. Points worth knowing:
 
 ## Commit messages
 
-One line, imperative, lower-case — no body and no trailers (not even
-`Co-Authored-By`). `git log --oneline` shows the house style:
+One line, imperative, lower-case, and no body. The only thing that may follow
+it, after an empty line, are `Co-authored-by:` lines that credit someone who
+wrote the change with you, a person or an AI assistant. `git log --oneline`
+shows the house style:
 
 - Start with a lower-case verb — `add`, `fix`, `move`, `rename`, `refactor`,
   `drop`, `bump`, `make`, …
@@ -144,6 +146,14 @@ One line, imperative, lower-case — no body and no trailers (not even
 add device timeout, retries, and request_delay tuning
 verify the device answers its Modbus ID during the config flow
 make the all group implicit instead of tagging every entity
+```
+
+With a co-author:
+
+```
+add an import from the online mbmap library to the setup dialog
+
+Co-authored-by: Name <12345678+login@users.noreply.github.com>
 ```
 
 ## Reporting problems
