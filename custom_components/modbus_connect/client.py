@@ -85,9 +85,14 @@ def _serial_client(
 class ReadError(Exception):
     """A read request failed."""
 
-    def __init__(self, message: str, *, illegal_address: bool = False) -> None:
+    def __init__(
+        self, message: str, *, illegal_address: bool = False, no_answer: bool = False
+    ) -> None:
         super().__init__(message)
         self.illegal_address = illegal_address
+        # Nothing came back from the device (a timeout, a lost connection, a
+        # gateway saying so) - as opposed to an error the device itself sent.
+        self.no_answer = no_answer
 
 
 class WriteError(Exception):
@@ -459,11 +464,15 @@ class ModbusBlockClient:
                 device_id=device_id,
             )
         except _CONN_ERRORS as exc:
-            raise ReadError(f"{span}: {exc}") from exc
+            raise ReadError(f"{span}: {exc}", no_answer=True) from exc
 
         if response.isError():
-            illegal = _exception_code(response) == _ILLEGAL_DATA_ADDRESS
-            raise ReadError(f"{span}: {response}", illegal_address=illegal)
+            code = _exception_code(response)
+            raise ReadError(
+                f"{span}: {response}",
+                illegal_address=code == _ILLEGAL_DATA_ADDRESS,
+                no_answer=code in _GATEWAY_EXCEPTIONS,
+            )
 
         values: list[int] | list[bool] = (
             response.bits if span.table in BIT_TABLES else response.registers

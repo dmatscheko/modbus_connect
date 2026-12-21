@@ -1517,6 +1517,89 @@ async def test_read_health_entities(hass, monkeypatch):
     assert counter.native_value == 1
 
 
+# --- a refresh against a device that is offline -----------------------------------
+
+
+def _spread(n: int = 8) -> list[EntityDef]:
+    """Sensors far apart: one block each."""
+    return [sensor(f"s{i}", i * 100) for i in range(n)]
+
+
+async def _alive_coordinator(hass, monkeypatch, client, ft, entities):
+    coordinator = await make_coordinator(hass, make_device(*entities), client, monkeypatch, ft)
+    for _ in range(2):  # two answers make every register known alive
+        await coordinator.async_refresh()
+        ft.now += 30
+    assert coordinator.alive == {e.key for e in entities}
+    client.reads.clear()
+    return coordinator
+
+
+async def test_offline_device_is_not_asked_for_every_block(hass, monkeypatch):
+    ft = FakeTime()
+    client = FakeClient()
+    coordinator = await _alive_coordinator(hass, monkeypatch, client, ft, _spread())
+
+    client.fail_addresses = set(range(800))
+    client.no_answer = True
+    await coordinator.async_refresh()
+    assert not coordinator.last_update_success
+    assert coordinator.last_exception.translation_key == "device_no_answer"
+    # three silent blocks, one known-alive register asked, the other five blocks not sent
+    assert client.reads == [Span("holding", a, 1) for a in (0, 100, 200, 300)]
+    assert coordinator.last_read_count == 4
+    assert coordinator.failed_read_total == 3
+    assert coordinator.quarantined == {}
+
+    client.fail_addresses = set()  # back again: everything is read
+    client.reads.clear()
+    ft.now += 600
+    await coordinator.async_refresh()
+    assert coordinator.last_update_success
+    assert len(client.reads) == 8
+
+
+async def test_silent_addresses_of_a_device_that_answers_do_not_stop_the_refresh(
+    hass, monkeypatch
+):
+    ft = FakeTime()
+    client = FakeClient()
+    coordinator = await _alive_coordinator(hass, monkeypatch, client, ft, _spread())
+
+    client.fail_addresses = {0, 100, 200}  # these time out, the device is there
+    client.no_answer = True
+    await coordinator.async_refresh()
+    assert coordinator.last_update_success
+    # all eight blocks, plus the one known-alive register asked after the third silence
+    assert sorted(client.reads) == sorted(
+        [Span("holding", a, 1) for a in range(0, 800, 100)] + [Span("holding", 300, 1)]
+    )
+    assert coordinator.last_read_count == 9
+
+
+async def test_error_answers_never_stop_the_refresh(hass, monkeypatch):
+    ft = FakeTime()
+    client = FakeClient()
+    coordinator = await _alive_coordinator(hass, monkeypatch, client, ft, _spread())
+
+    client.fail_addresses = set(range(800))  # refused, not silent
+    await coordinator.async_refresh()
+    assert not coordinator.last_update_success
+    assert len(client.reads) == 8
+
+
+async def test_nothing_known_alive_reads_the_refresh_as_planned(hass, monkeypatch):
+    client = FakeClient()
+    client.fail_addresses = set(range(800))
+    client.no_answer = True
+    coordinator = await make_coordinator(
+        hass, make_device(*_spread()), client, monkeypatch, FakeTime()
+    )
+    await coordinator.async_refresh()
+    assert not coordinator.last_update_success
+    assert len(client.reads) == 8
+
+
 # --- register quarantine ------------------------------------------------------
 
 
@@ -1544,6 +1627,68 @@ async def test_persistently_failing_register_is_quarantined(hass, monkeypatch):
     await coordinator.async_refresh()  # bad has left the read plan
     assert client.reads == [Span("holding", 0, 1)]
     assert coordinator.last_update_success
+
+
+async def test_dead_fast_register_next_to_a_slow_one_is_quarantined(hass, monkeypatch):
+    """Cycles in which only the dead register is due are no outage: the device
+    still serves the slow one, which is asked instead."""
+    ft = FakeTime()
+    client = FakeClient({0: 5})
+    client.fail_addresses = {100}
+    device = make_device(
+        sensor("slow", 0, scan_interval=3600), sensor("dead", 100, scan_interval=30)
+    )
+    coordinator = await make_coordinator(hass, device, client, monkeypatch, ft)
+
+    await coordinator.async_refresh()  # both due: a partial failure
+    for _ in range(2):  # only the dead one is due
+        ft.now += 30
+        client.reads.clear()
+        await coordinator.async_refresh()
+        assert coordinator.last_update_success
+        assert client.reads == [Span("holding", 100, 1), Span("holding", 0, 1)]
+        assert coordinator.last_read_count == 2
+    assert set(coordinator.quarantined) == {"dead"}
+    assert coordinator.data == {"slow": 5, "dead": None}
+    assert coordinator.consecutive_failures == 0
+
+
+async def test_dead_register_and_silent_witness_is_an_outage(hass, monkeypatch):
+    ft = FakeTime()
+    client = FakeClient({0: 5})
+    client.fail_addresses = {100}
+    device = make_device(
+        sensor("slow", 0, scan_interval=3600), sensor("dead", 100, scan_interval=30)
+    )
+    coordinator = await make_coordinator(hass, device, client, monkeypatch, ft)
+    await coordinator.async_refresh()
+
+    client.fail_addresses = {0, 100}  # the device is gone
+    for _ in range(4):
+        ft.now += 30
+        await coordinator.async_refresh()
+        assert not coordinator.last_update_success
+    assert coordinator.quarantined == {}
+    assert coordinator.data == {"slow": 5, "dead": None}  # the last good data stands
+
+
+async def test_silent_alive_register_is_an_outage_without_a_witness_read(hass, monkeypatch):
+    ft = FakeTime()
+    client = FakeClient({0: 5, 100: 7})
+    device = make_device(
+        sensor("slow", 0, scan_interval=3600), sensor("fast", 100, scan_interval=30)
+    )
+    coordinator = await make_coordinator(hass, device, client, monkeypatch, ft)
+    for _ in range(2):  # fast is known alive after two answers
+        await coordinator.async_refresh()
+        ft.now += 30
+    assert "fast" in coordinator.alive
+
+    client.fail_addresses = {100}
+    client.reads.clear()
+    await coordinator.async_refresh()
+    assert not coordinator.last_update_success
+    assert client.reads == [Span("holding", 100, 1)]
 
 
 async def test_illegal_address_answer_quarantines_immediately(hass, monkeypatch):

@@ -51,6 +51,7 @@ class FakeClient:
         self.fail_spans: set[Span] = set()
         self.fail_addresses: set[int] = set()
         self.illegal = False  # fail with the device's explicit illegal-address answer
+        self.no_answer = False  # fail as a timeout does: nothing comes back
         self.connected_ok = True
 
     async def ensure_connected(self) -> bool:
@@ -61,7 +62,9 @@ class FakeClient:
         if span in self.fail_spans or any(
             span.start <= a < span.end for a in self.fail_addresses
         ):
-            raise ReadError(f"fail {span}", illegal_address=self.illegal)
+            raise ReadError(
+                f"fail {span}", illegal_address=self.illegal, no_answer=self.no_answer
+            )
         default: int | bool = False if span.table in BIT_TABLES else 0
         return [
             self.values.get((span.table, a), default) for a in range(span.start, span.end)

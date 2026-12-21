@@ -39,6 +39,7 @@ from .const import (
     QUARANTINE_AFTER,
     QUARANTINE_RETRY_SECONDS,
     SHOW_ALL_MIN_GROUPS,
+    SILENT_READS_BEFORE_CHECK,
 )
 from .issues import async_clear_quarantined, async_report_quarantined
 from .models import (
@@ -390,6 +391,15 @@ class ModbusConnectCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.quarantined: dict[str, float] = {}
         self._fail_streak: dict[str, int] = {}
         self._cycle_illegal: set[str] = set()
+        # The outage check of one refresh (see _read): reads in a row without
+        # an answer, whether anything answered, whether the check was made and
+        # found the device silent, and the reads that were then not sent.
+        self._silent: list[Span] = []
+        self._cycle_answered = False
+        self._cycle_checked = False
+        self._cycle_dead = False
+        self._skipped: set[Span] = set()
+        self._cycle_read_offset = 0
         # Keys the device answered on ALIVE_AFTER consecutive polls. Quarantine
         # exists to park registers a device file gets wrong; a register that has
         # already been served is not one of those, so an alive key is never
@@ -471,6 +481,8 @@ class ModbusConnectCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         of already quarantined registers — stay out of the 5-minute health
         window, so a known-bad register does not keep the problem indicator lit.
         """
+        if span in self._skipped:
+            return  # not sent: the device was found offline earlier in this refresh
         self.failed_read_total += 1
         # Trim on write, not only on read: the window must stay bounded even
         # when nothing polls the health indicator (its entity can be disabled).
@@ -500,9 +512,9 @@ class ModbusConnectCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     def _track_failure_streak(self, defn: EntityDef, now: float) -> None:
         """Count an entity's consecutive unread cycles; quarantine when hopeless.
 
-        Only reached on partial failures — a cycle where nothing answers raises
-        before decoding, so an unreachable device or gateway never quarantines
-        anything. An explicit illegal-address answer skips the streak: the
+        Only reached while the device answers — a cycle where nothing does
+        raises before decoding, so an unreachable device or gateway never
+        quarantines anything. An explicit illegal-address answer skips the streak: the
         device itself said the register does not exist.
         """
         key = defn.key
@@ -795,6 +807,10 @@ class ModbusConnectCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def _async_update_data(self) -> dict[str, Any]:
         now = time.monotonic()
         self._cycle_illegal.clear()
+        self._cycle_read_offset = 0
+        self._silent.clear()
+        self._cycle_answered = self._cycle_checked = self._cycle_dead = False
+        self._skipped.clear()
         due = [
             e
             for e in self._readers
@@ -831,11 +847,26 @@ class ModbusConnectCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # never inside the healthy blocks; a recovered entity rejoins ``due``
         # and decodes below like any other.
         for key in probes:
+            if self._cycle_dead:
+                break  # they stay due
             if await self._probe_quarantined(key, now):
                 ok_blocks += 1
                 due.append(self.entity_defs[key])
             reads += 1
-        self.last_read_count = reads
+        # Nothing answered, but only registers that never did were asked: one
+        # read of a register the device has served tells a wrong address in
+        # the device file from an outage. Without it every cycle in which only
+        # such a register is due would take the whole device down.
+        if (
+            blocks
+            and not ok_blocks
+            and not self._cycle_dead
+            and (witness := self._witness(due)) is not None
+        ):
+            reads += 1
+            if await self._answers(witness):
+                ok_blocks = 1
+        self.last_read_count = reads + self._cycle_read_offset
         self.last_polled_count = len(due)
 
         # Failing probes alone are no outage: with no regular block due, the
@@ -953,7 +984,7 @@ class ModbusConnectCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         dead register cannot take its readable neighbours down with it.
         """
         try:
-            self._store(block, await self.client.read_block(self.device_id, block))
+            self._store(block, await self._read(block))
             if self._bridge_strikes:  # a bridged read that works forgives earlier misses
                 covered = {(block.table, a) for a in range(block.start, block.end)}
                 self._bridge_strikes = {
@@ -988,7 +1019,7 @@ class ModbusConnectCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         reads = 1 + len(sub_blocks)  # initial try + each sub-read
         for sub in sub_blocks:
             try:
-                self._store(sub, await self.client.read_block(self.device_id, sub))
+                self._store(sub, await self._read(sub))
                 any_ok = True
             except ReadError as err:
                 all_ok = False
@@ -1052,12 +1083,97 @@ class ModbusConnectCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         any_ok = False
         for span in needed:
             try:
-                self._store(span, await self.client.read_block(self.device_id, span))
+                self._store(span, await self._read(span))
                 any_ok = True
             except ReadError as err:
                 self._record_read_failure(span, illegal=err.illegal_address)
                 _LOGGER.debug("Isolated read %s failed: %s", span, err)
         return any_ok, len(needed)
+
+    async def _read(self, span: Span) -> list[int] | list[bool]:
+        """One read of a refresh (lock held), with the outage check.
+
+        A device that is offline would otherwise be asked for every block, then
+        for every part of it, each read waiting out its timeout and retries.
+        So after SILENT_READS_BEFORE_CHECK reads without an answer, and none
+        with one, a register that is known alive is asked once. If it is
+        silent too, the remaining reads of the refresh are not sent. A device
+        that only leaves some addresses unanswered passes that check and is
+        read in full; while no register is known alive there is nothing to ask
+        and the refresh runs as planned.
+        """
+        if self._cycle_dead:
+            self._skipped.add(span)
+            self._cycle_read_offset -= 1
+            raise ReadError(f"{span}: not read, the device does not answer", no_answer=True)
+        try:
+            values = await self.client.read_block(self.device_id, span)
+        except ReadError as err:
+            if not err.no_answer:
+                self._cycle_answered = True  # an error answer is an answer
+            elif not self._cycle_answered and not self._cycle_checked:
+                self._silent.append(span)
+                if len(self._silent) >= SILENT_READS_BEFORE_CHECK:
+                    self._cycle_checked = True
+                    self._cycle_dead = not await self._alive_register_answers()
+            raise
+        self._cycle_answered = True
+        return values
+
+    async def _alive_register_answers(self) -> bool:
+        """Ask the cheapest register that is known alive and was not part of
+        a silent read of this refresh (lock held). True when it answers, and
+        when there is none to ask."""
+        known = [
+            e
+            for e in self._readers
+            if e.key in self.alive
+            and e.key not in self.quarantined
+            and not any(
+                e.table == s.table and e.span.start < s.end and e.span.end > s.start
+                for s in self._silent
+            )
+        ]
+        if not known:
+            return True
+        defn = min(known, key=lambda e: e.span.count)
+        self._cycle_read_offset += 1
+        try:
+            self._store(defn.span, await self.client.read_block(self.device_id, defn.span))
+        except ReadError as err:
+            if err.no_answer:
+                _LOGGER.debug(
+                    "%s: known-alive %s is silent too; not reading the rest of this refresh",
+                    self.name, defn.key,
+                )
+                return False
+        self._cycle_answered = True
+        return True
+
+    def _witness(self, due: list[EntityDef]) -> EntityDef | None:
+        """A register outside this cycle that the device has served, to ask
+        when none of the due ones answered. None if a due register is known
+        alive (its silence is an outage) or nothing has been served yet."""
+        due_keys = {e.key for e in due}
+        if due_keys & self.alive:
+            return None
+        served = [
+            e
+            for e in self._readers
+            if e.key not in due_keys and e.key not in self.quarantined and not self.missing(e)
+        ]
+        # Known alive first, then the cheapest read.
+        return min(served, key=lambda e: (e.key not in self.alive, e.span.count), default=None)
+
+    async def _answers(self, defn: EntityDef) -> bool:
+        """One read of the entity's registers; whether the device served it."""
+        async with self.client.lock:
+            try:
+                self._store(defn.span, await self.client.read_block(self.device_id, defn.span))
+            except ReadError as err:
+                _LOGGER.debug("%s: %s did not answer either: %s", self.name, defn.key, err)
+                return False
+        return True
 
     async def _probe_quarantined(self, key: str, now: float) -> bool:
         """One standalone re-probe of a quarantined register; True on recovery.

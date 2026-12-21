@@ -105,6 +105,10 @@ QUARANTINE_AFTER: Final = 3
 # ... and are re-probed standalone this often (seconds); success lifts the
 # quarantine, as does reloading the entry.
 QUARANTINE_RETRY_SECONDS: Final = 600
+# A refresh in which this many reads in a row got no answer, and none got one,
+# asks a register that is known alive; if that is silent too the device is
+# offline and the rest of the refresh is not read.
+SILENT_READS_BEFORE_CHECK: Final = 3
 # A register answered on this many consecutive polls is known alive: it is never
 # quarantined afterwards, so a device that is power-cycled (and refuses or times
 # out on reads while it boots) is polled again the moment it answers.

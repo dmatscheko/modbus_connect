@@ -220,9 +220,11 @@ into as few block reads as possible:
   quarantined** — after three consecutive polls, or one explicit
   illegal-address answer. Its entity goes unavailable, its registers leave the
   read plan, and a standalone probe every 10 minutes lifts the quarantine as
-  soon as the device serves it again. A wrong `address:` costs a warning, a
-  repair issue (which clears itself on recovery) and a probe, not permanent
-  traffic.
+  soon as the device serves it again. When such a register is the only one due
+  (it polls faster than the rest), one register the device has served before
+  is read as well, to tell a wrong address from an outage. A wrong `address:`
+  costs a warning, a repair issue (which clears itself on recovery) and a probe,
+  not permanent traffic.
 - **Only a register that has never answered can be quarantined.** Once the
   device has served it on two consecutive polls it is known alive for the life
   of the entry and stays in the plan through any later failure. A power-cycled

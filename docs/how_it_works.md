@@ -101,6 +101,11 @@ a **repair issue** under *Settings → System → Repairs* names the entity, its
 register and the device file. The issue clears itself when the register
 recovers. A device file that fails to load raises a repair issue as well.
 
+A register that polls faster than the others is sometimes the only one due. If
+it does not answer then, one register the device has served before is read as
+well: an answer means the device is there and the address is wrong, so the
+other entities stay available; no answer means the device is offline.
+
 Only a register that has **never answered** can be quarantined. Once the device
 has served it on two polls in a row it is known alive and stays in the read
 plan through any later failure. So a device that is power-cycled — timing out,
@@ -118,3 +123,9 @@ If the device does not answer at all, every entity becomes unavailable. The
 integration logs once when the device becomes unreachable and once when it
 recovers, and retries with an exponentially growing pause of up to 5 minutes,
 so an offline device does not hammer the gateway.
+
+A refresh does not wait out the timeout of every planned read either. After
+three reads in a row without an answer, and none with one, it asks one register
+that has answered before. If that stays silent too, the rest of the refresh is
+not sent. A device that merely leaves some addresses unanswered passes this
+check and is read in full.
