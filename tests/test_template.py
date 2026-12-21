@@ -3,7 +3,7 @@
 import pytest
 import yaml
 from homeassistant.components.climate import HVACMode
-from homeassistant.exceptions import ServiceValidationError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 
 from custom_components.modbus_connect.binary_sensor import ModbusConnectTemplateBinarySensor
 from custom_components.modbus_connect.climate import ModbusConnectClimate
@@ -915,6 +915,42 @@ async def test_action_template_computes_the_written_value(hass, monkeypatch):
     assert number.native_value == 15
     await number.async_set_native_value(20.5)
     assert client.written[-1] == (0, [205])
+
+
+async def test_action_template_reads_its_registers_again_before_writing(hass, monkeypatch):
+    device = parse_device(yaml.safe_load(SCALED_YAML), "scaled.yaml")
+    client = FakeClient({0: 150, 1: 0xFFFF})
+    coordinator = await make_coordinator(hass, device, client, monkeypatch, FakeTime())
+    await coordinator.async_refresh()
+    number = make_entity(hass, ModbusConnectTemplateNumber, coordinator,
+                         template_def(device, "limit"))
+    # the device changed its scale after the last poll: tenths became hundredths
+    client.values[("holding", 1)] = 0xFFFE
+    client.reads.clear()
+    await number.async_set_native_value(20.5)
+    assert client.written[-1] == (0, [2050])
+    assert (client.reads[0].start, client.reads[0].end) == (1, 2)  # the exponent, first
+
+    client.connected_ok = False
+    with pytest.raises(HomeAssistantError) as err:
+        await number.async_set_native_value(20.5)
+    assert err.value.translation_key == "cannot_connect"
+    assert len(client.written) == 1
+
+
+async def test_action_template_without_registers_reads_nothing(hass, monkeypatch):
+    doc = yaml.safe_load(SCALED_YAML)
+    doc["template"]["limit"]["set_value"]["value"] = "{{ value * 2 }}"
+    device = parse_device(doc, "scaled.yaml")
+    client = FakeClient({0: 150, 1: 0})
+    coordinator = await make_coordinator(hass, device, client, monkeypatch, FakeTime())
+    await coordinator.async_refresh()
+    number = make_entity(hass, ModbusConnectTemplateNumber, coordinator,
+                         template_def(device, "limit"))
+    client.reads.clear()
+    await number.async_set_native_value(21)
+    assert client.written[-1] == (0, [42])
+    assert all(span.start == 0 for span in client.reads)  # only the write's own register
 
 
 async def test_action_template_without_a_value_writes_nothing(hass, monkeypatch):

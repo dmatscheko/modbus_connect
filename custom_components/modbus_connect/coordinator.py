@@ -332,6 +332,8 @@ class ModbusConnectCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # Compiled Jinja per source string (see render): every template the
         # device file holds compiles once, whichever entity renders it.
         self._templates: dict[str, Template] = {}
+        # Per value template of an action: the polled keys it names.
+        self._fresh_keys: dict[str, list[str]] = {}
         # Per-refresh hooks (see async_add_refresh_callback). Separate from the
         # coordinator listeners, which always_update=False skips on unchanged data.
         self._refresh_callbacks: list[Callable[[dict[str, Any]], None]] = []
@@ -709,6 +711,44 @@ class ModbusConnectCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         return render_over_values(
             template, data, parse_result=parse_result, key_fn=self._key_lookup(data)
         )
+
+    async def async_render_fresh(self, source: str, variables: dict[str, Any]) -> Any:
+        """Render an action's ``value`` template over registers read just now.
+
+        What is written is computed from other registers (a scale the device
+        keeps in a register), and a value from the last poll may be stale: the
+        registers the template names are read again first. One that cannot be
+        read counts as missing, so a template that checks its inputs writes
+        nothing. ``variables`` are added to the values (``value``, the UI value).
+        """
+        names = self._fresh_keys.get(source)
+        if names is None:
+            polled = {key for key, defn in self.entity_defs.items() if defn.polls}
+            names = self._fresh_keys[source] = (
+                sorted(set(_key_pattern(polled).findall(source))) if polled else []
+            )
+        data = dict(self.data) if self.data else {}
+        if names:
+            async with self.client.lock:
+                if not await self.client.ensure_connected():
+                    raise HomeAssistantError(
+                        f"Cannot connect to {self.client.target}",
+                        translation_domain=DOMAIN,
+                        translation_key="cannot_connect",
+                        translation_placeholders={"target": self.client.target},
+                    )
+                for name in names:
+                    defn = self.entity_defs[name]
+                    try:
+                        self._store(
+                            defn.span, await self.client.read_block(self.device_id, defn.span)
+                        )
+                    except ReadError as err:
+                        _LOGGER.debug("%s: pre-write read of %s failed: %s", self.name, name, err)
+                        data[name] = None
+                    else:
+                        data[name] = self._decode(defn)
+        return self.render(source, {**data, **variables})
 
     def _render_info(self, source: str | None) -> str | None:
         """Render one device-info template; None if absent, failing, or still

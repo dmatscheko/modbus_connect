@@ -199,7 +199,7 @@ device in the setup dialog; only the built file is.
 | `bit`, `bits` | `mask` (a writable field also gets `read_modify_write`) |
 | `enum` | `map` |
 | `sentinels` | `invalid_values`, with what the map calls each value in a comment above it. Such a reading shows as *unknown* in Home Assistant, not as a number |
-| `scale_factor` | the value and the exponent register are read as `internal` registers, and a `template:` sensor multiplies them. A writable one becomes a template `number` that divides by the exponent it last read before it writes |
+| `scale_factor` | the value and the exponent register are read as `internal` registers, and a `template:` sensor multiplies them. A writable one becomes a template `number` that reads the exponent again and divides by it before it writes |
 | a write-only bit or bit field inside a register | not an entity: it is in the file [as a comment under a warning](#mbmap-write-only-bit-fields) |
 | `role` `firmware` / `serial` | the firmware version and serial number on the device page |
 | `reference` | [`reference`](device_files.md#checking-the-device): the setup dialog reads the register and says so when the device holds something else |

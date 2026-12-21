@@ -712,8 +712,12 @@ template:
       value: "{{ (value / 10 ** limit_sf) | round | int if limit_sf is number else none }}"
 ```
 
-A register the template names stays polled while the entity is shown. Do not
-give an entity the key `value` if a template of this kind should read it.
+The registers the template names are read again right before the write, so
+what is written never rests on a value from the last poll. One that cannot be
+read then counts as missing; a template that checks its inputs, as above,
+writes nothing in that case. They also stay polled while the entity is shown.
+Do not give an entity the key `value` if a template of this kind should read
+it.
 
 ### Choosing the target at write time (`by` / `cases`)
 
