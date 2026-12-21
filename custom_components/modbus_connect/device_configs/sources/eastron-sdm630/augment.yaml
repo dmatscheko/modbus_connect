@@ -16,6 +16,11 @@ source:
   importer: modbus_local_gateway
   file: "SDM630.yaml"
 
+# The protocol document: "a maximum of 40 values in a single transaction; therefore the
+# maximum number of registers requestable is 80". Without it a poll takes 27 reads, with it 8.
+device:
+  max_register_read: 80
+
 # Translations (en/de): shared cross-device vocabulary in
 # sources/translations.yaml is applied automatically; the translations:
 # block below adds this device's own strings (each matched by any of a unit's language

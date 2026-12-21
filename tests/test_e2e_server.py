@@ -109,7 +109,8 @@ async def test_sdm630_polls_in_few_transactions(modbus_server):
     try:
         assert await client.ensure_connected()
 
-        # 1) With the device's own (conservative, converted) read limits.
+        # The file carries the limit of the device's protocol document: 80 registers.
+        assert device.max_read == 80
         blocks = plan_blocks(spans, max_read=device.max_read, max_gap=device.max_gap)
         cache: dict[tuple[str, int], int] = {}
         async with client.lock:
@@ -119,25 +120,17 @@ async def test_sdm630_polls_in_few_transactions(modbus_server):
                     cache[(block.table, addr)] = values[i]
 
         assert len(requests) == len(blocks)  # one wire transaction per planned block
-        assert len(blocks) < entity_count / 2  # at least 2x fewer round trips
+        assert len(blocks) <= 8, (
+            f"{entity_count} entities should need at most 8 transactions, "
+            f"got {len(blocks)}: {blocks}"
+        )
+        assert all(block.count <= 80 for block in blocks)
 
         # every entity decodes from the sparse cache (server returns zeros)
         for defn in device.entities:
             raw = [cache[(defn.table, a)] for a in range(defn.address, defn.address + defn.count)]
             codec.decode(defn, raw)
 
-        # 2) With max_register_read: 100 as a user would configure it.
-        requests.clear()
-        blocks_100 = plan_blocks(spans, max_read=100, max_gap=8)
-        async with client.lock:
-            for block in blocks_100:
-                await client.read_block(1, block)
-
-        assert len(requests) == len(blocks_100)
-        assert len(blocks_100) <= 8, (
-            f"{entity_count} entities should need at most 8 transactions, "
-            f"got {len(blocks_100)}: {blocks_100}"
-        )
     finally:
         client.release("e2e-test")
 
