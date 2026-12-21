@@ -1031,43 +1031,65 @@ const FIELD_SETS = {
   valve:         ['mask', 'on_value', 'off_value', 'device_class'],
   number:        ['type', 'swap', 'scale', 'offset', 'sum_scale', 'mask', 'unit', 'min', 'max', 'step', 'device_class', 'precision'],
   select:        ['type', 'swap', 'map'],
-  text:          [],   // type is forced to string
+  text:          ['swap', 'count'],   // type is forced to string
   time:          [],   // type is forced to time
   button:        ['write_value'],
+  internal:      ['type', 'swap', 'scale', 'offset', 'sum_scale', 'mask', 'map', 'flags'],   // no entity
 };
 // name/platform/entity_category/icon/advanced apply to every platform; the rest by set above
-function editorFields(form) {
-  const bit = BIT_TABLES.has(form.dataset.table);
-  let fields = bit ? [] : (FIELD_SETS[form.elements.platform.value] || []);
+function visibleFields(form) {
+  const platform = form.elements.platform.value;
+  let fields = BIT_TABLES.has(form.dataset.table) ? [] : (FIELD_SETS[platform] || []);
   if (fields.includes('type') && form.elements.type.value === 'string') fields = [...fields, 'count'];
-  const show = new Set(['name', 'platform', 'entity_category', 'icon', 'advanced', ...fields]);
+  const common = platform === 'internal' ? [] : ['name', 'entity_category', 'icon'];
+  return new Set(['platform', 'advanced', ...common, ...fields]);
+}
+function editorFields(form) {
+  const show = visibleFields(form);
   form.querySelectorAll('[data-fld]').forEach(el => el.style.display = show.has(el.dataset.fld) ? '' : 'none');
 }
 
-// keys the dedicated editor fields cover; everything else round-trips through the free-form
-// "advanced" block, so editing an entity never silently drops a key an existing file set
-const MANAGED = new Set(['address', 'type', 'count', 'swap', 'multiplier', 'offset', 'sum_scale',
-  'mask', 'map', 'flags', 'on_value', 'off_value', 'write_value']);
-const MANAGED_HA = new Set(['platform', 'name', 'unit', 'unit_of_measurement', 'native_unit_of_measurement',
-  'device_class', 'state_class', 'precision', 'suggested_display_precision', 'entity_category', 'icon',
-  'min', 'native_min_value', 'max', 'native_max_value', 'step', 'native_step']);
-function advancedFromSpec(spec) {
+// the dedicated editor field of a key, where it is not called the same. A key without a field
+// that shows it — none at all, one hidden for this platform, or a value the field cannot hold —
+// round-trips through the free-form "advanced" block, so editing an entity never silently drops
+// a key an existing file set
+const FIELD_OF = { multiplier: 'scale' };
+const FIELD_OF_HA = { unit_of_measurement: 'unit', native_unit_of_measurement: 'unit',
+  suggested_display_precision: 'precision', native_min_value: 'min', native_max_value: 'max',
+  native_step: 'step' };
+function advancedFromSpec(form, spec) {
+  const show = visibleFields(form);
+  const platform = form.elements.platform.value;
+  const held = f => show.has(f) && f !== 'advanced' && form.elements[f].value !== '';
+  const forced = new Set(['address', 'ha']);   // written by the server for every save
+  if (platform === 'internal') forced.add('internal');
+  if (platform === 'text' || platform === 'time') forced.add('type');
   const extra = {};
-  for (const [k, v] of Object.entries(spec)) if (k !== 'ha' && !MANAGED.has(k)) extra[k] = v;
+  for (const [k, v] of Object.entries(spec))
+    if (!forced.has(k) && !held(FIELD_OF[k] || k)) extra[k] = v;
   const haExtra = {};
-  for (const [k, v] of Object.entries(spec.ha || {})) if (!MANAGED_HA.has(k)) haExtra[k] = v;
+  for (const [k, v] of Object.entries(spec.ha || {}))
+    if (!held(FIELD_OF_HA[k] || k)) haExtra[k] = v;
   if (Object.keys(haExtra).length) extra.ha = haExtra;
   return Object.keys(extra).length ? JSON.stringify(extra, null, 2) : '';   // JSON is valid YAML
+}
+
+// "0: Off, 1: On" — or nothing for labels that this form would tear apart
+function mapText(map) {
+  const plain = Object.values(map).every(v => String(v) && !/[\n,]/.test(v) && String(v).trim() === String(v));
+  return plain ? Object.entries(map).map(([k, v]) => `${k}: ${v}`).join(', ') : '';
 }
 
 function prefillForm(form, spec) {
   const ha = spec.ha || {};
   const set = (name, val) => { if (val != null && form.elements[name]) form.elements[name].value = val; };
-  set('platform', ha.platform); set('name', ha.name);
+  set('platform', spec.internal ? 'internal' : ha.platform); set('name', ha.name);
   set('type', spec.type); set('swap', spec.swap); set('count', spec.count);
   set('scale', spec.multiplier); set('offset', spec.offset);
   if (spec.mask != null) set('mask', '0x' + Number(spec.mask).toString(16).toUpperCase());
-  set('write_value', spec.write_value);
+  // a list, true/false, or a number given as text would come back as something else
+  const wv = spec.write_value;
+  if (typeof wv === 'number' || (typeof wv === 'string' && isNaN(wv))) set('write_value', wv);
   set('unit', ha.unit ?? ha.unit_of_measurement ?? ha.native_unit_of_measurement);
   set('device_class', ha.device_class); set('state_class', ha.state_class);
   set('precision', ha.precision ?? ha.suggested_display_precision);
@@ -1076,17 +1098,20 @@ function prefillForm(form, spec) {
   set('max', ha.max ?? ha.native_max_value);
   set('step', ha.step ?? ha.native_step);
   set('on_value', spec.on_value); set('off_value', spec.off_value);
-  if (spec.map) form.elements.map.value = Object.entries(spec.map).map(([k, v]) => `${k}: ${v}`).join(', ');
-  if (spec.flags) form.elements.flags.value = Object.entries(spec.flags).map(([k, v]) => `${k}: ${v}`).join(', ');
+  if (spec.map) form.elements.map.value = mapText(spec.map);
+  if (spec.flags) form.elements.flags.value = mapText(spec.flags);
   if (spec.sum_scale) form.elements.sum_scale.value = spec.sum_scale.join(', ');
-  form.elements.advanced.value = advancedFromSpec(spec);
+  form.elements.advanced.value = advancedFromSpec(form, spec);
 }
 
 function buildEditorForm(table, address, spec) {
   const bit = BIT_TABLES.has(table);
   const plats = bit ? ['binary_sensor', 'switch']
                     : ['sensor', 'binary_sensor', 'switch', 'valve', 'number', 'select', 'text', 'time', 'button'];
-  const types = ['uint16', 'int16', 'uint32', 'int32', 'uint64', 'int64', 'float16', 'float32', 'float64', 'string'];
+  // what a file may have and a new mapping is not offered: an internal register, a coil's button
+  const own = spec && (spec.internal ? 'internal' : (spec.ha || {}).platform);
+  if (own && !plats.includes(own)) plats.push(own);
+  const types = ['uint16', 'int16', 'uint32', 'int32', 'uint64', 'int64', 'float16', 'float32', 'float64', 'string', 'time', 'bit', 'uint8', 'int8'];
   const scs = ['', 'measurement', 'total', 'total_increasing'];
   const swaps = ['', 'byte', 'word', 'word_byte'];
   const ecats = ['', 'config', 'diagnostic'];
@@ -1179,6 +1204,7 @@ async function saveMapping(form) {
 
 async function unmapEntity(table, address) {
   const snap = await api('/api/unmap', { table, address });
+  if (snap.error) { $('editor').querySelector('.editerr').textContent = '⚠ ' + snap.error; return; }
   render(snap);
   buildMappingPane(true);   // back to a fresh Map form for the still-selected row
 }

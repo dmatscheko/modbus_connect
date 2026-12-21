@@ -1995,3 +1995,52 @@ def test_handler_answers_403_to_another_site():
     h.headers = {"Host": "evil.example:8765"}
     h.do_GET()
     assert sent["status"] == 403
+
+
+SHARED_YAML = """
+device: {manufacturer: Acme, model: X}
+holding:
+  status: {address: 5, ha: {platform: sensor, name: Status}}
+  running: {address: 5, mask: 1, ha: {platform: binary_sensor, name: Running}}
+  mode: {address: 6, map: {0: "Off", 1: "On"}, ha: {platform: select, name: Mode}}
+template:
+  fan:
+    ha: {platform: fan}
+    state: "{{ mode == 'On' }}"
+    turn_on: {entity: mode, value: "On"}
+    turn_off: {entity: mode, value: "Off"}
+"""
+
+
+def _shared():
+    sc = scanner.Scanner(FakeDevice({5: 1, 6: 1}).read, table="holding", start=0, count=8, max_read=8)
+    sc.load_device(SHARED_YAML, "x.yaml")
+    return sc
+
+
+def test_editing_an_entity_keeps_its_key_and_the_others_at_its_address():
+    sc = _shared()
+    shown = sc._starts[("holding", 5)].key
+    sc.set_mapping("holding", 5, {"name": "New name", "platform": "sensor"})
+    # the key is part of the unique ID in Home Assistant, and templates use it
+    assert list(sc.map_doc["holding"]) == ["status", "running", "mode"]
+    assert sc.map_doc["holding"][shown]["ha"]["name"] == "New name"
+    sc.set_mapping("holding", 6, {"name": "Mode 2", "platform": "select", "map": "0: Off, 1: On"})
+    assert sc.map_doc["holding"]["mode"]["ha"]["name"] == "Mode 2"
+    sc.remove_mapping("holding", 5)
+    assert len(sc.map_doc["holding"]) == 2 and shown not in sc.map_doc["holding"]
+
+
+def test_an_entity_a_template_uses_is_not_unmapped_and_the_mapping_stays():
+    sc = _shared()
+    with pytest.raises(scanner.DeviceSchemaError, match="unknown entity 'mode'"):
+        sc.remove_mapping("holding", 6)
+    assert "mode" in sc.map_doc["holding"] and ("holding", 6) in sc._starts
+    sc.set_mapping("holding", 7, {"name": "Other", "platform": "sensor"})  # goes on working
+
+
+def test_an_internal_register_stays_internal_when_edited():
+    sc = _shared()
+    sc.set_mapping("holding", 7, {"platform": "internal", "type": "time", "advanced": "count: 1"})
+    assert sc.map_doc["holding"]["holding_0007"] == {
+        "address": 7, "type": "time", "count": 1, "internal": True}

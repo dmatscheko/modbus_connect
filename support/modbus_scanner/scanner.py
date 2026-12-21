@@ -1484,11 +1484,12 @@ class Scanner:
         doc: dict[str, Any] = copy.deepcopy(self.map_doc) if self.map_doc else {
             "device": {"manufacturer": self.meta["manufacturer"] or "TODO",
                        "model": self.meta["model"] or "TODO"}}
-        section = doc.setdefault(table, {})
-        # drop any existing entity starting here (a remap), then add under a fresh key
-        for key in [k for k, e in section.items() if isinstance(e, dict) and e.get("address") == address]:
-            del section[key]
-        section[_unique_key(doc, table, address)] = entity
+        # A remap replaces the entity the editor showed and keeps its key: that is part of
+        # the unique ID in Home Assistant, and what templates call it. Other entities may
+        # start at the same address (bits of one register, say) - they stay as they are.
+        shown = self._starts.get((table, address))
+        key = shown.key if shown is not None else _unique_key(doc, table, address)
+        doc.setdefault(table, {})[key] = entity
         self.map_doc = doc
         try:
             self._reindex()
@@ -1603,18 +1604,28 @@ class Scanner:
         self.override, self._override_def = None, None
 
     def remove_mapping(self, table: str, address: int) -> dict[str, Any] | None:
-        """Unmap the entity that starts at ``address`` on ``table``."""
+        """Unmap the entity shown at ``address`` on ``table`` (another one that starts there
+        shows next). Raises a DeviceSchemaError, with the mapping unchanged, when something
+        else in the file needs it — a template, say."""
         if not self.map_doc:
             return None
-        doc = copy.deepcopy(self.map_doc)
+        shown = self._starts.get((table, address))
+        if shown is None:
+            return self.device_summary()
+        prev = self.map_doc
+        doc = copy.deepcopy(prev)
         section = doc.get(table, {})
-        for key in [k for k, e in section.items() if isinstance(e, dict) and e.get("address") == address]:
-            del section[key]
+        section.pop(shown.key, None)
         if not section:
             doc.pop(table, None)
         if any(isinstance(doc.get(t), dict) and doc[t] for t in TABLES):
             self.map_doc = doc
-            self._reindex()
+            try:
+                self._reindex()
+            except (DeviceSchemaError, yaml.YAMLError, ValueError) as exc:
+                self.map_doc = prev
+                self._reindex()
+                raise DeviceSchemaError(_oneline(exc)) from exc
             self._sync_imported()
         else:
             self.clear_device()  # nothing mapped anymore -> drop the overlay entirely
@@ -1860,7 +1871,7 @@ def _merge_advanced(entity: dict[str, Any], text: str) -> dict[str, Any]:
     ha_extra = extra.pop("ha", None)
     merged = {**extra, **entity}  # a dedicated field wins over the same key in advanced
     if isinstance(ha_extra, dict):
-        merged["ha"] = {**ha_extra, **entity["ha"]}
+        merged["ha"] = {**ha_extra, **entity.get("ha", {})}
     return merged
 
 
@@ -1919,7 +1930,10 @@ def _entity_from_fields(table: str, fields: dict[str, Any]) -> dict[str, Any]:
         ha["entity_category"] = str(fields["entity_category"]).strip()
     if str(fields.get("icon") or "").strip():
         ha["icon"] = str(fields["icon"]).strip()
-    entity["ha"] = ha
+    if platform == "internal":  # a register that is read for templates only: no entity
+        entity["internal"] = True
+    else:
+        entity["ha"] = ha
     return _merge_advanced(entity, str(fields.get("advanced") or ""))
 
 
