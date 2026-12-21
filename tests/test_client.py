@@ -1,6 +1,7 @@
 """Write function-code selection and fallback in the pymodbus wrapper."""
 
 import pytest
+from pymodbus.pdu import ExceptionResponse
 
 from custom_components.modbus_connect.client import ModbusBlockClient, WriteError
 
@@ -16,10 +17,13 @@ class _Resp:
 class _FakeClient:
     """Records write calls; returns an error response per the configured script."""
 
-    def __init__(self, *, fc6_error: bool = False, fc16_error: bool = False) -> None:
+    def __init__(
+        self, *, fc6_error: bool = False, fc16_error: bool = False, fc16_exception: int = 0
+    ) -> None:
         self.calls: list = []
         self._fc6_error = fc6_error
         self._fc16_error = fc16_error
+        self._fc16_exception = fc16_exception
 
     async def write_register(self, address, value, device_id):
         self.calls.append(("fc6", address, value))
@@ -27,6 +31,8 @@ class _FakeClient:
 
     async def write_registers(self, address, values, device_id):
         self.calls.append(("fc16", address, values))
+        if self._fc16_exception:
+            return ExceptionResponse(16, self._fc16_exception)
         return _Resp(self._fc16_error)
 
 
@@ -61,10 +67,20 @@ async def test_multi_register_uses_fc16():
 
 
 async def test_multi_register_falls_back_to_single_writes():
-    # devices without multi-register write get register-by-register FC6
-    fake = _FakeClient(fc16_error=True)
+    # devices without multi-register write ("illegal function") get
+    # register-by-register FC6
+    fake = _FakeClient(fc16_exception=1)
     await _client(fake).write_registers(1, 103, [1, 2])
     assert fake.calls == [("fc16", 103, [1, 2]), ("fc6", 103, 1), ("fc6", 104, 2)]
+
+
+@pytest.mark.parametrize("exception", [2, 3, 4, 6])
+async def test_multi_register_refusal_is_not_split_into_single_writes(exception):
+    # a refused value or a busy device: half of a 32-bit value must not be written
+    fake = _FakeClient(fc16_exception=exception)
+    with pytest.raises(WriteError):
+        await _client(fake).write_registers(1, 103, [1, 2])
+    assert fake.calls == [("fc16", 103, [1, 2])]
 
 
 async def test_forced_multiple_single_register_uses_fc16():

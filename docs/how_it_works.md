@@ -62,6 +62,10 @@ around. A device file can also declare them up front (`bad_addresses`,
 - A write is **confirmed by reading the register back** straight away. If the
   device took the write but the read-back fails, that is logged as a failed
   read, not reported as a failed write.
+- A value that spans several registers is written in **one request**, so the
+  device never holds half of it. Only a device that answers that it does not
+  know this request (*illegal function*) gets the registers one by one; any
+  other refusal is reported as a failed write.
 - A value the register **already holds is not written again**. Many devices
   keep settings in EEPROM or flash, which survives only a limited number of
   write cycles; an automation re-sending the same setpoint would otherwise

@@ -22,6 +22,7 @@ from .models import BIT_TABLES, TABLE_COIL, TABLE_DISCRETE, TABLE_HOLDING, TABLE
 
 _LOGGER = logging.getLogger(__name__)
 
+_ILLEGAL_FUNCTION = 1
 _ILLEGAL_DATA_ADDRESS = 2
 
 # The exceptions that mean a transient connection/transport failure — as opposed
@@ -480,7 +481,10 @@ class ModbusBlockClient:
         Uses FC6 for a single register, FC16 for several — or for one when
         ``multiple`` is set, which some devices require even for a single
         register (SolaX WRITE_MULTISINGLE). A genuine multi-register FC16 that
-        fails falls back to register-by-register FC6 for devices without FC16.
+        the device answers with "illegal function" falls back to
+        register-by-register FC6, for devices without FC16. Any other error
+        answer (a refused value, a locked or busy device) is reported as it
+        is: writing the registers one by one could leave a value half written.
         """
         try:
             if len(words) == 1 and not multiple:
@@ -497,9 +501,9 @@ class ModbusBlockClient:
                     values=words,
                     device_id=device_id,
                 )
-                if response.isError() and len(words) > 1:
+                if len(words) > 1 and _exception_code(response) == _ILLEGAL_FUNCTION:
                     _LOGGER.debug(
-                        "FC16 failed at %s, retrying as single writes", address
+                        "FC16 is not supported at %s, retrying as single writes", address
                     )
                     for i, word in enumerate(words):
                         response = await self._transact(

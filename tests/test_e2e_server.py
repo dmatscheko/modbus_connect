@@ -48,8 +48,8 @@ async def modbus_server(socket_enabled: None):
     """A zero-filled Modbus/TCP server that records every request.
 
     Addresses >= ERROR_ZONE answer with exception code 2 (illegal data
-    address); FC16 writes to >= NO_FC16_ZONE are refused so the client's
-    single-write fallback can be exercised.
+    address); FC16 writes to >= NO_FC16_ZONE get exception code 1 (illegal
+    function) so the client's single-write fallback can be exercised.
 
     Depends on pytest-socket's ``socket_enabled`` fixture, NOT the
     ``enable_socket`` marker: the marker is honored in pytest-socket's setup
@@ -69,8 +69,10 @@ async def modbus_server(socket_enabled: None):
                 requests.append((fc, addr, count))
                 if addr >= GATEWAY_ZONE:
                     payload = bytes([fc | 0x80, 11])  # gateway: target silent
-                elif addr >= ERROR_ZONE or (fc == 16 and addr >= NO_FC16_ZONE):
+                elif addr >= ERROR_ZONE:
                     payload = bytes([fc | 0x80, 2])  # ILLEGAL DATA ADDRESS
+                elif fc == 16 and addr >= NO_FC16_ZONE:
+                    payload = bytes([fc | 0x80, 1])  # ILLEGAL FUNCTION
                 elif fc in (3, 4):  # read holding / input registers
                     payload = bytes([fc, count * 2]) + bytes(count * 2)
                 elif fc in (1, 2):  # read coils / discrete inputs
@@ -372,7 +374,7 @@ async def test_writes_and_errors(modbus_server):
             await client.write_registers(1, 200, [1, 2])
             assert requests[-1] == (16, 200, 2)
 
-            # FC16 refused -> falls back to one FC6 per register
+            # FC16 unknown to the device -> falls back to one FC6 per register
             requests.clear()
             await client.write_registers(1, NO_FC16_ZONE, [1, 2])
             assert [r[0] for r in requests] == [16, 6, 6]
@@ -386,11 +388,13 @@ async def test_writes_and_errors(modbus_server):
                 await client.read_block(1, Span("holding", ERROR_ZONE, 2))
             assert excinfo.value.illegal_address
 
-            # error zone: writes raise WriteError (single and fallback path)
+            # error zone: writes raise WriteError; a refused FC16 is not split
             with pytest.raises(WriteError):
                 await client.write_registers(1, ERROR_ZONE, [1])
+            requests.clear()
             with pytest.raises(WriteError):
                 await client.write_registers(1, ERROR_ZONE, [1, 2])
+            assert [r[0] for r in requests] == [16]
             with pytest.raises(WriteError):
                 await client.write_coil(1, ERROR_ZONE, True)
     finally:
