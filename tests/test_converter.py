@@ -181,6 +181,35 @@ def test_each_section_is_prefixed_with_its_comment():
         assert lines[i - 1] == f"# {SECTION_COMMENTS[section]}"
 
 
+def test_writable_bit_field_is_written_read_modify_write():
+    """The old integration merges a bit field into the register's other bits."""
+    old = {
+        "device": {"manufacturer": "Acme", "model": "X1"},
+        "read_write_word": {
+            "mode": {"address": 1, "bits": 2, "shift_bits": 4, "control": "select",
+                     "options": {0: "Off", 1: "On"}},
+            "enable": {"address": 1, "bits": 1, "control": "switch"},
+            "level": {"address": 2, "bits": 4, "control": "number",
+                      "number": {"min": 0, "max": 15}},
+            "shown": {"address": 3, "bits": 4},
+            "wide": {"address": 4, "size": 2, "bits": 4, "control": "number",
+                     "number": {"min": 0, "max": 15}},
+        },
+    }
+    notes = []
+    token = _mlg._NOTES.set(notes)
+    try:
+        converted = convert_device(old, "old.yaml")
+    finally:
+        _mlg._NOTES.reset(token)
+    dev = parse_device(converted, "old.yaml")
+    for key in ("mode", "enable", "level"):
+        assert entity(dev, key).read_modify_write is True
+    assert "read_modify_write" not in converted["holding"]["shown"]  # read-only: nothing to merge
+    assert "wide" not in converted["holding"]
+    assert any("wide" in note and "several registers" in note for note in notes)
+
+
 def test_dump_round_trips_and_keeps_hex_mask():
     doc, text = dump_old()
     # comments and tags are stripped on emit; the register data round-trips unchanged

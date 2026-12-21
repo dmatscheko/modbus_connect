@@ -50,6 +50,8 @@ SECTION_DEFAULT_PLATFORM = {
     "read_write_boolean": "binary_sensor",
     "read_only_boolean": "binary_sensor",
 }
+# The controls that write their register.
+WRITABLE_PLATFORMS = {"number", "select", "text", "switch"}
 # Control types the old integration accepts per section (anything else is
 # warned about and never created there — mirrored here so an invalid control
 # is skipped instead of converted into an entity that never existed).
@@ -358,6 +360,12 @@ def convert_entity(key: str, old: dict[str, Any], section: str, filename: str) -
     _platform_fields(new, ha, old, is_bits, filename, key)
     if not is_bits:
         _fold_scaling(new, filename, key)
+    if "mask" in new and platform in WRITABLE_PLATFORMS:
+        # The old integration reads the register, replaces the field and writes
+        # it back; it does so for a single register only.
+        if old.get("size", 1) != 1:
+            raise SkipEntity("a writable bit field over several registers cannot be written")
+        new["read_modify_write"] = True
 
     if old.get("max_change") is not None:
         new["max_change"] = old["max_change"]

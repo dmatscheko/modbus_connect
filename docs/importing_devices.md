@@ -286,9 +286,10 @@ them.
   any other version (`--ref main`).
 - Its files state no manufacturers in a form the dialog could group by, so
   there is no manufacturer step.
-- A file with a writable entity that uses a bit mask is refused in some
-  cases (the upstream format does not say how the other bits are kept); the
-  dialog then shows *could not be converted* and the log has the reason.
+- A writable entity that is a bit field of one register gets
+  `read_modify_write`, which is how that project writes it: the register is
+  read, the field replaced and the result written back. A writable bit field
+  over several registers is left out and named in the notes.
 - A writable entity without a control, an unknown platform and the like are
   left out and named in the notes.
 
