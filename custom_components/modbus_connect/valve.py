@@ -21,7 +21,7 @@ from .entity import (
     platform_setup,
     resolve_on_off,
 )
-from .models import EntityDef
+from .models import EntityDef, is_number
 
 # Serialize writes; the gateway handles one transaction at a time.
 PARALLEL_UPDATES = 1
@@ -46,7 +46,7 @@ class ModbusConnectValve(ModbusConnectEntity, ValveEntity):
         if not self.reports_position:
             return None
         value = self.device_value
-        if isinstance(value, bool) or not isinstance(value, (int, float)):
+        if not is_number(value):
             return None
         return clamp_round(value, 100)
 

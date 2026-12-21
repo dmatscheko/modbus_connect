@@ -9,7 +9,7 @@ from __future__ import annotations
 import math
 import struct
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, TypeIs
 
 # Modbus tables
 TABLE_HOLDING = "holding"
@@ -123,6 +123,17 @@ def fits_float(typ: str, value: float) -> bool:
         return math.isfinite(struct.unpack(fmt, struct.pack(fmt, value))[0])
     except (OverflowError, struct.error):
         return False
+
+
+def is_number(value: Any) -> TypeIs[float]:
+    """An int or a float. Not a bool, although Python counts True as 1: a
+    coil's state or a template's ``true`` is not a reading."""
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def is_whole(value: Any) -> TypeIs[int]:
+    """An int that is not a bool."""
+    return isinstance(value, int) and not isinstance(value, bool)
 
 
 def derive_name(key: str) -> str:

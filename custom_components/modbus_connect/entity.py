@@ -26,6 +26,7 @@ from .models import (
     TemplateDef,
     WriteTarget,
     derive_name,
+    is_number,
 )
 from .schema import DESCRIPTION_CLASSES, description_fields
 
@@ -271,7 +272,7 @@ class ModbusConnectTemplateEntity(CoordinatorEntity[ModbusConnectCoordinator]):
     def render_number(self, field: str, data: dict[str, Any] | None = None) -> float | None:
         """Render a template that must produce a number."""
         value = self.render(field, data)
-        if isinstance(value, (int, float)) and not isinstance(value, bool):
+        if is_number(value):
             return float(value)
         return None
 

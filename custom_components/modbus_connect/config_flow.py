@@ -81,7 +81,7 @@ from .importers.library import (
     user_dir,
 )
 from .loader import async_list_devices, async_load_device, device_source
-from .models import DeviceDef, Span, base_language, derive_name
+from .models import DeviceDef, Span, base_language, derive_name, is_whole
 from .schema import DeviceSchemaError
 
 _LOGGER = logging.getLogger(__name__)
@@ -560,7 +560,7 @@ class ModbusConnectConfigFlow(ConfigFlow, domain=DOMAIN):
         the device or the file as plain text."""
         if isinstance(value, str):
             return self._plain(value)
-        if isinstance(value, int) and not isinstance(value, bool) and value > 9:
+        if is_whole(value) and value > 9:
             return f"{value} (0x{value:X})"
         return str(value)
 
@@ -922,14 +922,14 @@ class ModbusConnectConfigFlow(ConfigFlow, domain=DOMAIN):
         revision, other = _REVISION.get(language, _REVISION["en"])
 
         def named(number: object) -> str:
-            if isinstance(number, int) and not isinstance(number, bool):
+            if is_whole(number):
                 return revision.format(n=number)
             return other
 
         old_sum, old_rev = saved.get("checksum"), saved.get("revision")
         if isinstance(old_sum, str) and conversion.checksum:
             state = "same" if old_sum == conversion.checksum else "changed"
-        elif isinstance(old_rev, int) and not isinstance(old_rev, bool) and conversion.revision:
+        elif is_whole(old_rev) and conversion.revision:
             state = "same" if old_rev == conversion.revision else "changed"
         else:
             state = "unknown"

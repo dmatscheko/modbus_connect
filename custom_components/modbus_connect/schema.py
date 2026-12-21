@@ -70,6 +70,7 @@ from .models import (
     derive_name,
     fits_float,
     int_range,
+    is_number,
 )
 
 DESCRIPTION_CLASSES: dict[str, type[EntityDescription]] = {
@@ -611,11 +612,7 @@ def _int_in_range(ctx: _Ctx, name: str, value: Any, lo: int, hi: int) -> int:
 def _is_number(value: Any) -> TypeIs[float]:
     """A finite int/float — YAML's ``.nan``/``.inf`` are floats too, but NaN
     passes every range comparison and neither is a usable setting."""
-    return (
-        isinstance(value, (int, float))
-        and not isinstance(value, bool)
-        and math.isfinite(value)
-    )
+    return is_number(value) and math.isfinite(value)
 
 
 def _number(ctx: _Ctx, name: str, value: Any) -> float:
@@ -1313,6 +1310,11 @@ def _check_value_semantics(ctx: _Ctx, defn: EntityDef) -> None:
         raise ctx.fail("'rectify_time' is only valid for time entities")
 
     if platform == "number":
+        if defn.table in BIT_TABLES:
+            raise ctx.fail(
+                f"a number needs a register, not a {defn.table} "
+                "(a single bit is a switch or a binary_sensor)"
+            )
         if defn.type == TYPE_STRING:
             raise ctx.fail("numbers need a numeric type (use a text entity for strings)")
         _require_min_max(ctx, defn.ha)

@@ -1005,3 +1005,19 @@ async def test_action_template_without_a_value_writes_nothing(hass, monkeypatch)
         await number.async_set_native_value(20)
     assert err.value.translation_key == "no_value"
     assert client.written == []
+async def test_number_does_not_show_a_bool(hass, monkeypatch):
+    from custom_components.modbus_connect.number import ModbusConnectNumber
+
+    device = parse_device(
+        {"device": {"manufacturer": "Acme", "model": "X1"},
+         "holding": {"n": {"address": 0, "ha": {"platform": "number", "min": 0, "max": 9}}}},
+        "t.yaml",
+    )
+    coordinator = await make_coordinator(
+        hass, device, FakeClient({0: 5}), monkeypatch, FakeTime()
+    )
+    await coordinator.async_refresh()
+    number = ModbusConnectNumber(coordinator, device.entities[0])
+    assert number.native_value == 5
+    coordinator.data = {"n": True}
+    assert number.native_value is None

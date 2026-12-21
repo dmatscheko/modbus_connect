@@ -527,6 +527,8 @@ Enum fields (`device_class`, `state_class`, `entity_category`, number/text
 
 **Requirements per platform**
 
+- A `number` needs a register: on a `coil:` it is refused (a single bit is a
+  `switch`).
 - A `number` (register or template) must give `min` and `max` — without a
   range it is rejected. `step` is **not** derived from `multiplier`, so a ×0.1
   setpoint needs `step: 0.1` or it only accepts whole raw values.

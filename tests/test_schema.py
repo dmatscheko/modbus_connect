@@ -468,6 +468,11 @@ def test_read_modify_write_needs_mask():
 NUMBER = {"platform": "number", "min": 0, "max": 100}
 
 
+def test_number_on_a_coil_is_refused():
+    with pytest.raises(DeviceSchemaError, match="a number needs a register, not a coil"):
+        parse_device(doc("coil", x={"address": 1, "ha": NUMBER}), "t.yaml")
+
+
 @pytest.mark.parametrize(
     ("entity", "merged"),
     [
