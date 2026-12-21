@@ -45,6 +45,7 @@ from custom_components.modbus_connect.schema import (  # noqa: E402
     _TEMPLATE_SPECS,
     DESCRIPTION_CLASSES,
     HA_ALIASES,
+    HA_FIELD_KINDS,
     INTEGRATE_METHODS,
     INTEGRATE_PER,
     description_fields,
@@ -79,28 +80,16 @@ SIGNED_INT_KEYED_MAP = {
 # EntityDescription fields with a known JSON shape; anything not listed (or an
 # enum from _ENUM_FIELDS) stays unconstrained so new HA fields never get
 # rejected by a stale schema.
+_KINDS: dict[str, dict[str, Any]] = {
+    "text": STRING,
+    "number": NUMBER,
+    "integer": INTEGER,
+    "true or false": BOOLEAN,
+    "list of texts": {"type": "array", "items": STRING, "minItems": 1},
+}
 FIELD_TYPES: dict[str, dict[str, Any]] = {
-    "name": STRING,
-    "icon": STRING,
-    "translation_key": STRING,
+    **{field: _KINDS[kind] for field, kind in HA_FIELD_KINDS.items()},
     "translation_placeholders": {"type": "object"},
-    "native_unit_of_measurement": STRING,
-    "unit_of_measurement": STRING,
-    "suggested_unit_of_measurement": STRING,
-    "native_min_value": NUMBER,
-    "native_max_value": NUMBER,
-    "native_step": NUMBER,
-    "native_precision": INTEGER,
-    "suggested_display_precision": INTEGER,
-    "native_max": INTEGER,
-    "native_min": INTEGER,
-    "pattern": STRING,
-    "options": {"type": "array", "items": STRING},
-    "entity_registry_enabled_default": BOOLEAN,
-    "entity_registry_visible_default": BOOLEAN,
-    "force_update": BOOLEAN,
-    "assumed_state": BOOLEAN,
-    "has_entity_name": BOOLEAN,
     "entity_category": {"enum": sorted(m.value for m in EntityCategory)},
 }
 

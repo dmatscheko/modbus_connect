@@ -1466,7 +1466,7 @@ ERROR_CASES = [
     (
         "list_where_a_name_belongs",
         doc(x={"address": 0, "ha": {"platform": "sensor", "name": ["a"]}}),
-        "malformed device file",
+        "ha.name must be a text",
     ),
 ]
 
@@ -2784,6 +2784,7 @@ _BOOL = "is a YAML boolean, not a text"
     [
         "holding: {x: {address: 1, map: {0: off, 1: Auto}, ha: {platform: sensor}}}",
         "holding: {x: {address: 1, flags: {0: on}, ha: {platform: sensor}}}",
+        "holding: {x: {address: 1, ha: {platform: sensor, name: On}}}",
         "holding: {on: {address: 1, ha: {platform: sensor}}}",
         "holding: {x: {address: 1, groups: [off], ha: {platform: sensor}}}",
         "holding: {x: {address: 1, ha: {platform: sensor}}}\ntranslations: {off: {de: Aus}}",
@@ -2805,5 +2806,31 @@ def test_an_unquoted_on_or_off_is_named_as_the_mistake(text):
     data = {**DEVICE, **yaml.safe_load(text)}
     with pytest.raises(DeviceSchemaError, match=_BOOL):
         parse_device(data, "t.yaml")
+
+
+@pytest.mark.parametrize(
+    ("ha", "match"),
+    [
+        ({"name": 5}, "ha.name must be a text, got 5"),
+        ({"precision": "2"}, "ha.precision must be an integer"),
+        ({"precision": True}, "ha.precision must be an integer"),
+        ({"enabled_by_default": "no"}, "ha.enabled_by_default must be true or false"),
+        ({"device_class": 5}, "ha.device_class must be a text"),
+        ({"device_class": "enum", "options": "a"}, "'ha.options' must be a non-empty list"),
+        ({"device_class": "enum", "options": [1]}, "ha.options must be a list of texts"),
+        ({"platform": "number", "min": "0", "max": 5}, "ha.min must be a number"),
+    ],
+)
+def test_ha_values_of_the_wrong_kind_are_refused(ha, match):
+    with pytest.raises(DeviceSchemaError, match=match):
+        parse_device(doc(x={"address": 1, "ha": {"platform": "sensor", **ha}}), "t.yaml")
+
+
+def test_ha_values_may_be_empty_or_of_a_field_not_listed():
+    dev = parse_device(
+        doc(x={"address": 1, "ha": {"platform": "sensor", "icon": None, "last_reset": 5}}),
+        "t.yaml",
+    )
+    assert dev.entities[0].ha["icon"] is None
 
 

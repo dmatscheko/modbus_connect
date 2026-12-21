@@ -980,7 +980,8 @@
                 "type": "array",
                 "items": {
                   "type": "string"
-                }
+                },
+                "minItems": 1
               },
               "translation_key": {
                 "type": "string"
@@ -1112,7 +1113,8 @@
                 "type": "array",
                 "items": {
                   "type": "string"
-                }
+                },
+                "minItems": 1
               },
               "state_class": {
                 "enum": [
@@ -1953,7 +1955,8 @@
                 "type": "array",
                 "items": {
                   "type": "string"
-                }
+                },
+                "minItems": 1
               },
               "translation_key": {
                 "type": "string"
@@ -2085,7 +2088,8 @@
                 "type": "array",
                 "items": {
                   "type": "string"
-                }
+                },
+                "minItems": 1
               },
               "state_class": {
                 "enum": [

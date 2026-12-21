@@ -541,6 +541,9 @@ platform's `EntityDescription`.
 
 Enum fields (`device_class`, `state_class`, `entity_category`, number/text
 `mode`) are validated, with the full list of valid values in the error message.
+The other common fields must be of the right kind: `name`, `icon` and units a
+text, `min`, `max` and `step` a number, `precision` a whole number,
+`enabled_by_default` true or false.
 
 **Requirements per platform**
 

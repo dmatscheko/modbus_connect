@@ -72,6 +72,7 @@ from .models import (
     fits_float,
     int_range,
     is_number,
+    is_whole,
 )
 
 DESCRIPTION_CLASSES: dict[str, type[EntityDescription]] = {
@@ -112,6 +113,32 @@ _ENUM_FIELDS: dict[str, dict[str, type]] = {
     "text": {"mode": TextMode},
     "cover": {"device_class": CoverDeviceClass},
     "valve": {"device_class": ValveDeviceClass},
+}
+
+# What the other ha: fields hold. Home Assistant checks none of it, so a wrong
+# one shows up only where it is used. A field not listed here (nor an enum) is
+# passed on as it is, so a new field of Home Assistant needs no change here.
+# support/build_json_schema.py makes the editor's rules from the same table.
+HA_FIELD_KINDS: dict[str, str] = {
+    "name": "text",
+    "icon": "text",
+    "translation_key": "text",
+    "native_unit_of_measurement": "text",
+    "unit_of_measurement": "text",
+    "suggested_unit_of_measurement": "text",
+    "pattern": "text",
+    "native_min_value": "number",
+    "native_max_value": "number",
+    "native_step": "number",
+    "suggested_display_precision": "integer",
+    "native_max": "integer",
+    "native_min": "integer",
+    "options": "list of texts",
+    "entity_registry_enabled_default": "true or false",
+    "entity_registry_visible_default": "true or false",
+    "force_update": "true or false",
+    "assumed_state": "true or false",
+    "has_entity_name": "true or false",
 }
 
 _OLD_FORMAT_SECTIONS = {
@@ -1256,11 +1283,36 @@ def _parse_ha(ctx: _Ctx, platform: str, ha_raw: dict[str, Any]) -> dict[str, Any
                 )
         elif name in enum_fields and isinstance(value, str):
             value = _coerce_enum(ctx, f"ha.{raw_name}", value, enum_fields[name])
+        elif value is not None:
+            _check_ha_kind(
+                ctx, f"ha.{raw_name}", value,
+                "text" if name == "entity_category" or name in enum_fields
+                else HA_FIELD_KINDS.get(name),
+            )
         out[name] = value
     # ``name`` is the only free-text, human-facing EntityDescription field.
     if isinstance(out.get("name"), str):
         out["name"] = ctx.localize(out["name"])
     return out
+
+
+def _check_ha_kind(ctx: _Ctx, where: str, value: Any, kind: str | None) -> None:
+    """Refuse an ha: value that is not of the kind its field holds."""
+    if kind == "list of texts":
+        _str_list(ctx, where, value)
+        fits = all(isinstance(item, str) for item in value)
+    elif kind == "text":
+        _reject_yaml_bools(ctx, where, (value,))
+        fits = isinstance(value, str)
+    else:
+        fits = {
+            "number": _is_number(value),
+            "integer": is_whole(value),
+            "true or false": isinstance(value, bool),
+        }.get(kind or "", True)
+    if not fits:
+        article = "" if kind == "true or false" else "an " if kind == "integer" else "a "
+        raise ctx.fail(f"{where} must be {article}{kind}, got {value!r}")
 
 
 def _coerce_enum(ctx: _Ctx, name: str, value: str, enum_cls: type) -> Any:
