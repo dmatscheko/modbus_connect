@@ -654,6 +654,13 @@ Jinja templates.
   wrong kind of value) gives *unknown*. The log names it with the error, once,
   as a warning — but not while a value it uses has not been read yet, where
   such errors are expected.
+- An action that writes what the UI sends as it is (`set_hvac_mode`,
+  `set_preset_mode` or `select_option` without a `map`) is checked when the
+  file is loaded: each mode or option must be something the target takes — a
+  label of its `map`, or nothing a number register could not hold. A target
+  that no value can be written to is refused as well (a `map` that gives two
+  values the same label, a `sum_scale` of a signed or float type or with
+  scales that are not whole positive numbers).
 
 ```yaml
 holding:

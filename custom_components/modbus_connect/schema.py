@@ -60,6 +60,7 @@ from .models import (
     TYPE_STRING,
     TYPE_TIME,
     TYPE_WIDTH,
+    UNSIGNED_INT_TYPES,
     WRITABLE_TABLES,
     DeviceDef,
     EntityDef,
@@ -1220,6 +1221,9 @@ def _check_write_semantics(ctx: _Ctx, defn: EntityDef) -> None:
     if isinstance(defn.write_value, tuple) and defn.table in BIT_TABLES:
         raise ctx.fail("a list write_value writes registers (FC16); it can't target a coil")
 
+    if defn.writes and (problem := _unwritable(defn)):
+        raise ctx.fail(f"this {platform} cannot be written: {problem}")
+
     # read_register decouples the read side; only meaningful for entities that both
     # write and show a value (number/select/switch/text), not read-only or buttons.
     if defn.read_register is not None and (not defn.writes or platform == "button"):
@@ -1284,11 +1288,8 @@ def _check_write_semantics(ctx: _Ctx, defn: EntityDef) -> None:
     ):
         raise ctx.fail("writable entities with 'mask' require 'read_modify_write: true'")
 
-    if platform == "select":
-        if not defn.value_map:
-            raise ctx.fail("selects require 'map' (register value -> option)")
-        if len(set(defn.value_map.values())) != len(defn.value_map):
-            raise ctx.fail("select 'map' values must be unique")
+    if platform == "select" and not defn.value_map:
+        raise ctx.fail("selects require 'map' (register value -> option)")
 
 
 def _check_value_semantics(ctx: _Ctx, defn: EntityDef) -> None:
@@ -1616,8 +1617,42 @@ def _parse_single_target(
     return WriteTarget(entity=target, value=value, value_map=value_map, template=template)
 
 
+def _unwritable(defn: EntityDef) -> str | None:
+    """Why no value at all can be encoded for the entity, or None. Each of
+    these would otherwise load and then fail on every write."""
+    if defn.sum_scale is not None:
+        if defn.type not in UNSIGNED_INT_TYPES:
+            return f"a 'sum_scale' write needs an unsigned integer type, not {defn.type}"
+        if any(scale <= 0 or int(scale) != scale for scale in defn.sum_scale):
+            return "a 'sum_scale' write needs positive whole-number scales"
+    if defn.value_map is not None and len(set(defn.value_map.values())) != len(defn.value_map):
+        return "its 'map' gives several values the same label, so a label names no one value"
+    return None
+
+
+def _check_ui_values(
+    ctx: _Ctx,
+    name: str,
+    target: WriteTarget | SwitchTarget | None,
+    values: Iterable[Any],
+    defs: dict[str, EntityDef],
+) -> None:
+    """A value the UI can send to an action without a ``map`` is written as
+    it is, so the target must take it. (With a ``map``, a value the map leaves
+    out is refused when it is chosen: a map may cover a part on purpose.)"""
+    if target is None:
+        return
+    for tgt in target.cases.values() if isinstance(target, SwitchTarget) else [target]:
+        if tgt.value is not None or tgt.template is not None or tgt.value_map is not None:
+            continue
+        for value in values:
+            _check_payload(ctx, f"{name}: {value!r}", str(value), tgt.entity, defs[tgt.entity])
+
+
 def _check_target_encodable(ctx: _Ctx, name: str, target: str, defn: EntityDef) -> None:
     """Reject write targets no action payload could ever encode for."""
+    if problem := _unwritable(defn):
+        raise ctx.fail(f"'{name}.entity' targets '{target}', which cannot be written: {problem}")
     if defn.platform == "button":
         raise ctx.fail(
             f"'{name}.entity' targets the button '{target}'; target its register "
@@ -1639,6 +1674,10 @@ def _check_target_encodable(ctx: _Ctx, name: str, target: str, defn: EntityDef) 
 
 def _check_payload(ctx: _Ctx, where: str, payload: Any, target: str, defn: EntityDef) -> None:
     """A concrete action payload must be encodable for the target entity."""
+    if payload is None or not isinstance(payload, (int, float, bool, str)):
+        raise ctx.fail(
+            f"'{where}': {payload!r} cannot be written; give a number, a boolean or a map label"
+        )
     if defn.value_map is not None:
         # The codec unmaps a label back to the register value; anything else
         # (including the raw register number) raises on every single write.
@@ -1690,6 +1729,9 @@ def _post_climate(
         ]
     if "set_hvac_mode" in config and "hvac_modes" not in config:
         raise ctx.fail("'set_hvac_mode' needs 'hvac_modes' (or a 'map' to derive them from)")
+    _check_ui_values(
+        ctx, "set_hvac_mode", config.get("set_hvac_mode"), config.get("hvac_modes", ()), defs
+    )
 
 
 def _post_select(
@@ -1732,6 +1774,7 @@ def _post_select(
             "select_option, or target an entity that has a 'map'"
         )
     config["options"] = options
+    _check_ui_values(ctx, "select_option", target, options, defs)
 
 
 def _post_fan(
@@ -1750,6 +1793,10 @@ def _post_fan(
         raise ctx.fail(
             "fan presets need 'preset_modes' (or a 'map' on set_preset_mode)"
         )
+    _check_ui_values(
+        ctx, "set_preset_mode", config.get("set_preset_mode"), config.get("preset_modes", ()),
+        defs,
+    )
 
 
 def _post_cover(

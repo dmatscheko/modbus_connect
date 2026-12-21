@@ -1252,7 +1252,19 @@ ERROR_CASES = [
     (
         "select_map_not_unique",
         doc(x={"address": 0, "map": {0: "a", 1: "a"}, "ha": {"platform": "select"}}),
-        "must be unique",
+        "several values the same label",
+    ),
+    (
+        "writable_sum_scale_of_a_signed_type",
+        doc(x={"address": 0, "type": "int16", "sum_scale": [1, 65536],
+               "ha": {"platform": "number", "min": 0, "max": 9}}),
+        "this number cannot be written: a 'sum_scale' write needs an unsigned integer type",
+    ),
+    (
+        "writable_sum_scale_with_a_fraction",
+        doc(x={"address": 0, "sum_scale": [0.1, 6553.6],
+               "ha": {"platform": "number", "min": 0, "max": 9}}),
+        "needs positive whole-number scales",
     ),
     (
         "text_without_string",
@@ -1495,6 +1507,78 @@ TEMPLATE_ERROR_CASES = [
         "read-only",
     ),
 ]
+
+
+@pytest.mark.parametrize(
+    ("holding", "template", "match"),
+    [
+        (  # the mode name itself would be written to a number register
+            {"t": {"address": 0, "internal": True}},
+            {"x": {"hvac_mode": "{{ 'heat' }}", "hvac_modes": ["heat", "off"],
+                   "set_hvac_mode": {"entity": "t"}, "ha": {"platform": "climate"}}},
+            "'set_hvac_mode: 'heat'': 'heat' is a string, but 't' expects a number",
+        ),
+        (  # ... or to a register whose map has no such label
+            {"t": {"address": 0, "internal": True, "map": {0: "Aus", 1: "Heizen"}}},
+            {"x": {"hvac_mode": "{{ 'heat' }}", "hvac_modes": ["heat", "off"],
+                   "set_hvac_mode": {"entity": "t"}, "ha": {"platform": "climate"}}},
+            "'heat' is not one of the map labels of 't'",
+        ),
+        (
+            {"t": {"address": 0, "internal": True}},
+            {"x": {"state": "{{ t }}", "turn_on": {"entity": "t", "value": 1},
+                   "turn_off": {"entity": "t", "value": 0},
+                   "preset_modes": ["eco"], "set_preset_mode": {"entity": "t"},
+                   "ha": {"platform": "fan"}}},
+            "'set_preset_mode: 'eco'': 'eco' is a string",
+        ),
+        (  # a payload that is no value at all
+            {"t": {"address": 0, "internal": True}},
+            {"x": {"hvac_mode": "{{ 'heat' }}",
+                   "set_hvac_mode": {"entity": "t", "map": {"heat": [1, 2], "off": 0}},
+                   "ha": {"platform": "climate"}}},
+            r"\[1, 2\] cannot be written",
+        ),
+        (  # two values with one label: the label names neither
+            {"t": {"address": 0, "internal": True, "map": {0: "a", 1: "a"}}},
+            {"x": {"state": "{{ t }}", "select_option": {"entity": "t"},
+                   "ha": {"platform": "select"}}},
+            "targets 't', which cannot be written: its 'map' gives several values the same label",
+        ),
+        (
+            {"t": {"address": 0, "internal": True, "type": "int16", "sum_scale": [1, 65536]}},
+            {"x": {"state": "{{ t }}", "set_value": {"entity": "t"},
+                   "ha": {"platform": "number", "min": 0, "max": 9}}},
+            "which cannot be written: a 'sum_scale' write needs an unsigned integer type",
+        ),
+    ],
+)
+def test_action_that_could_only_fail_when_used_is_refused(holding, template, match):
+    data = {**DEVICE, "holding": holding, "template": template}
+    with pytest.raises(DeviceSchemaError, match=match):
+        parse_device(data, "t.yaml")
+
+
+def test_action_values_that_can_be_written_load():
+    data = {
+        **DEVICE,
+        "holding": {
+            "mode": {"address": 0, "internal": True, "map": {0: "off", 1: "heat"}},
+            "raw": {"address": 1, "internal": True},
+            # read-only use of a map with a repeated label is fine
+            "status": {"address": 2, "map": {0: "idle", 1: "idle", 2: "run"},
+                       "ha": {"platform": "sensor"}},
+        },
+        "template": {
+            "direct": {"hvac_mode": "{{ mode }}", "hvac_modes": ["heat", "off"],
+                       "set_hvac_mode": {"entity": "mode"}, "ha": {"platform": "climate"}},
+            # a map may cover a part of the modes: the rest is refused when chosen
+            "partial": {"hvac_mode": "{{ 'heat' }}", "hvac_modes": ["heat", "off", "cool"],
+                        "set_hvac_mode": {"entity": "raw", "map": {"heat": 1, "off": 0}},
+                        "ha": {"platform": "climate"}},
+        },
+    }
+    assert len(parse_device(data, "t.yaml").templates) == 2
 
 
 @pytest.mark.parametrize(
