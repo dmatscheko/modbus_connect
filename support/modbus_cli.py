@@ -282,6 +282,7 @@ def cmd_scan(client: Client, args: argparse.Namespace) -> int:
     )
     readable: set[int] = set()
     refused: dict[int, str] = {}
+    unanswered: dict[int, str] = {}
     boundaries: list[int] = []
     silent_chunks = 0
     for chunk_start in range(args.start, args.end + 1, args.block):
@@ -293,7 +294,10 @@ def cmd_scan(client: Client, args: argparse.Namespace) -> int:
             continue
         if block.exception is None:
             # a transport error, not a device answer: retrying every single
-            # address of a silent device would only stack up timeouts
+            # address of a silent device would only stack up timeouts. The
+            # block is reported as not answered: nothing is known about it.
+            unanswered.update(dict.fromkeys(range(chunk_start, chunk_start + count),
+                                            block.error or "unknown"))
             silent_chunks += 1
             if silent_chunks >= 3:
                 print(f"aborting: no answer for 3 blocks in a row ({block.error})")
@@ -322,6 +326,11 @@ def cmd_scan(client: Client, args: argparse.Namespace) -> int:
         by_reason.setdefault(reason, []).append(address)
     for reason, addresses in sorted(by_reason.items()):
         print(f"refused:    {_format_ranges(addresses)}  ({reason})")
+    by_error: dict[str, list[int]] = {}
+    for address, error in unanswered.items():
+        by_error.setdefault(error, []).append(address)
+    for error, addresses in sorted(by_error.items()):
+        print(f"no answer:  {_format_ranges(addresses)}  ({error}) - not scanned, try again")
     if boundaries:
         print(f"boundaries: reads must start fresh at {_format_ranges(boundaries)}")
 
