@@ -67,7 +67,6 @@ ENTITY_BUDGET = 80
 
 TABLES = ("holding", "input", "coil", "discrete")
 _BIT_TABLES = ("coil", "discrete")
-_WRITABLE_TABLES = ("holding", "coil")
 
 # type -> (bits, signed); floats carry signed=None.
 _TYPES: dict[str, tuple[int, bool | None]] = {
@@ -522,7 +521,7 @@ class _Converter:
         if given is not None:
             values.append(given)
         if reg.get("role") == "model":
-            values += [v for v in self._model_values(reg, entity, kind) if v not in values]
+            values += [v for v in self._model_values(entity, kind) if v not in values]
         # A value the register cannot hold could never be found in it, and the
         # device file would be refused for it: without it the map still loads.
         fitting = [v for v in values if _fits(entity, kind, v)]
@@ -534,7 +533,7 @@ class _Converter:
         elif values:
             entity["reference"] = values
 
-    def _model_values(self, reg: dict[str, Any], entity: dict[str, Any], kind: str) -> list[Any]:
+    def _model_values(self, entity: dict[str, Any], kind: str) -> list[Any]:
         """The raw values of the model register that stand for one of the map's
         ``models``. A map without ``models`` names no device to compare with:
         its ``model`` is a name for people, often of a whole series."""
