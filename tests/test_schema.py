@@ -2857,3 +2857,8 @@ def test_bits_up_to_the_end_of_the_type_are_fine():
         ),
         "t.yaml",
     )
+
+
+def test_reports_position_must_be_true_or_false():
+    with pytest.raises(DeviceSchemaError, match="must be true or false"):
+        parse_device(doc(v={"address": 1, "ha": {"platform": "valve", "reports_position": "no"}}))

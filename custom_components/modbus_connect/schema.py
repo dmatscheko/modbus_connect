@@ -139,6 +139,7 @@ HA_FIELD_KINDS: dict[str, str] = {
     "force_update": "true or false",
     "assumed_state": "true or false",
     "has_entity_name": "true or false",
+    "reports_position": "true or false",
 }
 
 _OLD_FORMAT_SECTIONS = {

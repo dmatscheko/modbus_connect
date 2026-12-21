@@ -1517,7 +1517,9 @@
               "name": {
                 "type": "string"
               },
-              "reports_position": {},
+              "reports_position": {
+                "type": "boolean"
+              },
               "translation_key": {
                 "type": "string"
               },
