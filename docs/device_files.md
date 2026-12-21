@@ -489,7 +489,9 @@ each), a number too large for the float type.
 
 **`duplicate_as_sensor`** — Also create a read-only sensor twin of this
 writable entity (any writing platform except `button`), so its history lands
-in the recorder/long-term statistics.
+in the recorder/long-term statistics. The twin is named after the entity with
+"(sensor)" added. A numeric twin is a `measurement`, unless its device class
+is a total (`energy`, `volume`, …), which gets no state class.
 
 **`internal`** — Poll and decode this register for the `template:` section
 only — **no Home Assistant entity is created**. So it has no `ha:` block, and

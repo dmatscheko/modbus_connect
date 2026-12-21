@@ -6,6 +6,7 @@ from collections.abc import Awaitable, Callable, Iterable
 from typing import Any
 
 from homeassistant.components.sensor import SensorStateClass
+from homeassistant.components.sensor.const import DEVICE_CLASS_STATE_CLASSES
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
@@ -50,14 +51,20 @@ def build_description(
 
 def build_mirror_description(defn: EntityDef) -> EntityDescription:
     """A sensor description mirroring a writable entity (duplicate_as_sensor)."""
-    overrides: dict[str, Any] = {"name": f"{defn.ha.get('name') or defn.key} (sensor)"}
+    name = defn.ha.get("name") or derive_name(defn.key)
+    overrides: dict[str, Any] = {"name": f"{name} (sensor)"}
     numeric = (
         defn.type not in (TYPE_STRING, TYPE_TIME)  # a time mirror's state is "HH:MM:SS"
         and defn.table not in BIT_TABLES
         and defn.value_map is None
         and defn.flags is None
     )
-    if numeric and "state_class" not in defn.ha:
+    # A setting is a measurement of what is set - where the device class has
+    # such a thing: an energy or a volume is a total, and a sensor that states
+    # both is refused by Home Assistant's statistics. Those get no state class.
+    device_class: Any = defn.ha.get("device_class")
+    allowed = DEVICE_CLASS_STATE_CLASSES.get(device_class)
+    if numeric and (allowed is None or SensorStateClass.MEASUREMENT in allowed):
         overrides["state_class"] = SensorStateClass.MEASUREMENT
     if defn.ha.get("entity_category") is EntityCategory.CONFIG:
         # Home Assistant refuses to add a sensor categorised as config; the

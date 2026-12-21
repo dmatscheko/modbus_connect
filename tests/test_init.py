@@ -1180,6 +1180,39 @@ def test_time_mirror_sensor_has_no_state_class() -> None:
     assert numeric.state_class is not None
 
 
+def test_mirror_sensor_of_a_total_has_no_state_class_and_a_proper_name() -> None:
+    from custom_components.modbus_connect.entity import (
+        build_description,
+        build_mirror_description,
+    )
+    from custom_components.modbus_connect.schema import parse_device
+
+    number = {"platform": "number", "min": 0, "max": 100}
+    device = parse_device(
+        {
+            "device": {"manufacturer": "Acme", "model": "X1"},
+            "holding": {
+                # an energy is a total: "measurement" with it is refused by the statistics
+                "set_energy": {"address": 1, "duplicate_as_sensor": True,
+                               "ha": {**number, "device_class": "energy",
+                                      "unit_of_measurement": "kWh"}},
+                "set_power": {"address": 2, "duplicate_as_sensor": True,
+                              "ha": {**number, "device_class": "power",
+                                     "unit_of_measurement": "W"}},
+                "level": {"address": 3, "duplicate_as_sensor": True,
+                          "ha": {**number, "name": "Fill level"}},
+            },
+        }
+    )
+    energy, power, level = (build_mirror_description(e) for e in device.entities)
+    assert (energy.state_class, str(energy.device_class)) == (None, "energy")
+    assert str(power.state_class) == "measurement"
+    assert str(level.state_class) == "measurement"
+    # named after the entity it mirrors, not after its key
+    assert build_description(device.entities[0]).name == "Set energy"
+    assert (energy.name, level.name) == ("Set energy (sensor)", "Fill level (sensor)")
+
+
 def test_mirror_of_a_config_control_is_diagnostic() -> None:
     # Home Assistant refuses to add a sensor with the config category, so the
     # mirror of a config-category control (the docs' own example) must not copy it
