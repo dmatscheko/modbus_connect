@@ -37,6 +37,7 @@ def test_exactly_the_imported_configs_are_marked_untested():
     is an import no device.yaml stands behind (the example file aside). Adopting
     a device removes the mark; nothing else may."""
     owned = set(aug.owned_slugs())
+    assert owned  # an empty set would leave the tests of this file with nothing to check
     for path in sorted(_CONFIGS.glob("*.yaml")):
         if path.stem == "test":
             continue

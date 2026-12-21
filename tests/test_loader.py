@@ -77,14 +77,11 @@ async def test_non_utf8_file_is_skipped_not_fatal(hass: HomeAssistant) -> None:
     it must not take the picker (or the entry setup) down with a traceback."""
     path = user_dir(hass) / "latin1.yaml"
     path.write_bytes("device: {manufacturer: Acme, model: Wärme}\n".encode("latin-1"))
-    try:
-        devices, errors = await async_list_devices(hass)
-        assert "latin1.yaml" not in devices
-        assert errors["latin1.yaml"].startswith("latin1.yaml: cannot read")
-        with pytest.raises(DeviceSchemaError, match="cannot read"):
-            await async_load_device(hass, "latin1.yaml")
-    finally:
-        path.unlink()  # the testing config dir is shared across tests
+    devices, errors = await async_list_devices(hass)
+    assert "latin1.yaml" not in devices
+    assert errors["latin1.yaml"].startswith("latin1.yaml: cannot read")
+    with pytest.raises(DeviceSchemaError, match="cannot read"):
+        await async_load_device(hass, "latin1.yaml")
 
 
 async def test_list_devices_reads_only_the_head(hass: HomeAssistant) -> None:

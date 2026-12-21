@@ -1294,13 +1294,10 @@ async def test_setup_duplicate_key_device_file(hass: HomeAssistant) -> None:
         "  x: {address: 2, ha: {platform: sensor}}\n",
         encoding="utf-8",
     )
-    try:
-        entry = make_entry(filename="dup.yaml")
-        assert not await setup_entry(hass, entry, make_client())
-        assert entry.state is ConfigEntryState.SETUP_ERROR
-        assert "duplicate key" in str(entry.reason)
-    finally:
-        dup.unlink()  # the config dir is shared across the test session
+    entry = make_entry(filename="dup.yaml")
+    assert not await setup_entry(hass, entry, make_client())
+    assert entry.state is ConfigEntryState.SETUP_ERROR
+    assert "duplicate key" in str(entry.reason)
 
 
 async def test_setup_unreadable_device_file(hass: HomeAssistant) -> None:

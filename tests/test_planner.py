@@ -81,7 +81,7 @@ def test_oversized_span_is_chunked():
 
 def test_protocol_cap_for_registers():
     blocks = plan_blocks([s(0, 300)], max_read=5000)
-    assert all(b.count <= 125 for b in blocks)
+    assert [b.count for b in blocks] == [125, 125, 50]
 
 
 def test_protocol_cap_for_bits():

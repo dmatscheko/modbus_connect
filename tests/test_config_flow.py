@@ -368,11 +368,6 @@ async def test_selecting_invalid_device_file_shows_error(hass: HomeAssistant, ca
 
 
 async def test_all_files_valid_shows_no_note(hass: HomeAssistant) -> None:
-    # the harness config dir is shared across tests: drop leftover files first
-    directory = Path(hass.config.config_dir) / DOMAIN
-    if directory.is_dir():
-        for stale in directory.glob("*.yaml"):
-            stale.unlink()
     write_device_file(hass)
     result = await hass.config_entries.flow.async_init(
         DOMAIN, context={"source": SOURCE_USER}
