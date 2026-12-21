@@ -289,8 +289,8 @@ def _parse_device(ctx: _Ctx, data: Any, language: str) -> DeviceDef:
     if not isinstance(device, dict):
         raise ctx.fail("missing 'device:' section")
     device_fields = _parse_device_block(ctx, device)
-    entities = _parse_sections(ctx, data, filename)
-    templates = _parse_templates(ctx, data, entities, filename)
+    entities = _parse_sections(ctx, data)
+    templates = _parse_templates(ctx, data, entities)
     _check_unique_names(ctx, entities, templates)
 
     declared_groups = {g for e in entities for g in e.groups} | {
@@ -524,7 +524,7 @@ def _parse_address_hints(
     return frozenset(out)
 
 
-def _parse_sections(ctx: _Ctx, data: dict[str, Any], filename: str) -> list[EntityDef]:
+def _parse_sections(ctx: _Ctx, data: dict[str, Any]) -> list[EntityDef]:
     """Parse the four table sections into entity definitions."""
     entities: list[EntityDef] = []
     section_of: dict[str, str] = {}
@@ -543,7 +543,7 @@ def _parse_sections(ctx: _Ctx, data: dict[str, Any], filename: str) -> list[Enti
                 )
             section_of[key] = section
             entities.append(
-                _parse_entity(_Ctx(filename, key, ctx.localize), key, raw, section)
+                _parse_entity(_Ctx(ctx.filename, key, ctx.localize), key, raw, section)
             )
 
     if not entities:
@@ -579,7 +579,7 @@ def _check_unique_names(
 
 
 def _parse_templates(
-    ctx: _Ctx, data: dict[str, Any], entities: list[EntityDef], filename: str
+    ctx: _Ctx, data: dict[str, Any], entities: list[EntityDef]
 ) -> list[TemplateDef]:
     """Parse the template: section against the already-parsed entities."""
     raw_templates = data.get("template") or {}
@@ -594,7 +594,7 @@ def _parse_templates(
                 f"template '{key}' collides with an entity of the same name"
             )
         templates.append(
-            _parse_template(_Ctx(filename, key, ctx.localize), key, raw, defs_by_key)
+            _parse_template(_Ctx(ctx.filename, key, ctx.localize), key, raw, defs_by_key)
         )
     return templates
 
@@ -731,7 +731,7 @@ def _parse_entity(ctx: _Ctx, key: str, raw: Any, table: str) -> EntityDef:
             f"address {address} + count {count} runs past the last address 65535"
         )
     mask, multiplier, offset, value_map, flags = _parse_conversions(
-        ctx, raw, typ, count, sum_scale, swap
+        ctx, raw, typ, count, sum_scale
     )
 
     read_modify_write = _bool(ctx, raw, "read_modify_write")
@@ -912,7 +912,6 @@ def _parse_conversions(
     typ: str,
     count: int,
     sum_scale: tuple[float, ...] | None,
-    swap: str | None,
 ) -> tuple[
     int | None, float | None, float | None, dict[int, str] | None, dict[int, str] | None
 ]:

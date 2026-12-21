@@ -245,11 +245,10 @@ class ModbusConnectTemplateEntity(CoordinatorEntity[ModbusConnectCoordinator]):
         self,
         coordinator: ModbusConnectCoordinator,
         tdef: TemplateDef,
-        description: EntityDescription | None = None,
     ) -> None:
         super().__init__(coordinator)
         self._tdef = tdef
-        self.entity_description = description or build_description(tdef)
+        self.entity_description = build_description(tdef)
         self._attr_unique_id = f"{coordinator.entry_id}_{tdef.key}"
         self._attr_device_info = coordinator.device_info
         suggest_entity_id(self, coordinator, tdef.platform, tdef.key)
@@ -273,14 +272,14 @@ class ModbusConnectTemplateEntity(CoordinatorEntity[ModbusConnectCoordinator]):
             return float(value)
         return None
 
-    def render_bool(self, field: str, data: dict[str, Any] | None = None) -> bool | None:
+    def render_bool(self, field: str) -> bool | None:
         """Render a template that must produce an on/off state; None passes through."""
-        value = self.render(field, data)
+        value = self.render(field)
         return None if value is None else result_as_boolean(value)
 
-    def render_str(self, field: str, data: dict[str, Any] | None = None) -> str | None:
+    def render_str(self, field: str) -> str | None:
         """Render a template whose value is used as a plain string; None passes through."""
-        value = self.render(field, data)
+        value = self.render(field)
         return None if value is None else str(value)
 
     def render_level(self, field: str, hi: int) -> int | None:

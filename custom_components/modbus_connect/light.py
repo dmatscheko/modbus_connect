@@ -5,7 +5,6 @@ from __future__ import annotations
 from typing import Any
 
 from homeassistant.components.light import ATTR_BRIGHTNESS, ColorMode, LightEntity
-from homeassistant.helpers.entity import EntityDescription
 
 from .coordinator import ModbusConnectCoordinator
 from .entity import ModbusConnectTemplateEntity, platform_setup
@@ -22,9 +21,8 @@ class ModbusConnectLight(ModbusConnectTemplateEntity, LightEntity):
         self,
         coordinator: ModbusConnectCoordinator,
         tdef: TemplateDef,
-        description: EntityDescription | None = None,
     ) -> None:
-        super().__init__(coordinator, tdef, description)
+        super().__init__(coordinator, tdef)
         cfg = tdef.config
         dimmable = "brightness" in cfg or "set_brightness" in cfg
         mode = ColorMode.BRIGHTNESS if dimmable else ColorMode.ONOFF

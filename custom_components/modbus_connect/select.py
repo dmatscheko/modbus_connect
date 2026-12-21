@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from homeassistant.components.select import SelectEntity
-from homeassistant.helpers.entity import EntityDescription
 
 from .coordinator import ModbusConnectCoordinator
 from .entity import ModbusConnectEntity, ModbusConnectTemplateEntity, platform_setup
@@ -20,9 +19,8 @@ class ModbusConnectSelect(ModbusConnectEntity, SelectEntity):
         self,
         coordinator: ModbusConnectCoordinator,
         defn: EntityDef,
-        description: EntityDescription | None = None,
     ) -> None:
-        super().__init__(coordinator, defn, description)
+        super().__init__(coordinator, defn)
         assert defn.value_map is not None
         self._attr_options = list(defn.value_map.values())
 
@@ -42,9 +40,8 @@ class ModbusConnectTemplateSelect(ModbusConnectTemplateEntity, SelectEntity):
         self,
         coordinator: ModbusConnectCoordinator,
         tdef: TemplateDef,
-        description: EntityDescription | None = None,
     ) -> None:
-        super().__init__(coordinator, tdef, description)
+        super().__init__(coordinator, tdef)
         self._attr_options = list(tdef.config["options"])
 
     @property

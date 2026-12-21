@@ -152,12 +152,6 @@ def _sources(sources: Sources | None, augment_dir: str | Path | None) -> Sources
     return Sources(bundled=Path(augment_dir)) if augment_dir else Sources()
 
 
-def is_owned(slug: str, augment_dir: str | Path | None = None) -> bool:
-    """Whether ``slug`` is an **owned** device - its hand-maintained source of truth
-    ``sources/<slug>/device.yaml`` exists. Ownership is filesystem state, not a list."""
-    return _sources(None, augment_dir).is_owned(slug)
-
-
 def owned_slugs(augment_dir: str | Path | None = None) -> tuple[str, ...]:
     """Every owned device slug, sorted."""
     return _sources(None, augment_dir).owned_slugs()

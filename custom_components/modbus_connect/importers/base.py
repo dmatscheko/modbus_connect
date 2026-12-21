@@ -107,7 +107,6 @@ class Importer:
     parse: Callable[[bytes], Any]  # file content -> document
     convert: Callable[[Any, str], Conversion]  # (document, file name) -> Conversion
     file_id: Callable[[str, str], str]  # (parent folder name, file name) -> source.file
-    filename: Callable[[str], str]  # source.file -> device file name without a slug
     caution: tuple[str, ...]  # header lines after "UNTESTED."
 
 

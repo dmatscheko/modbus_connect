@@ -11,7 +11,6 @@ Two shapes, chosen by ``ha.reports_position`` in the device file:
 from __future__ import annotations
 
 from homeassistant.components.valve import ValveEntity, ValveEntityFeature
-from homeassistant.helpers.entity import EntityDescription
 
 from .coordinator import ModbusConnectCoordinator
 from .entity import (
@@ -35,9 +34,8 @@ class ModbusConnectValve(ModbusConnectEntity, ValveEntity):
         self,
         coordinator: ModbusConnectCoordinator,
         defn: EntityDef,
-        description: EntityDescription | None = None,
     ) -> None:
-        super().__init__(coordinator, defn, description)
+        super().__init__(coordinator, defn)
         features = ValveEntityFeature.OPEN | ValveEntityFeature.CLOSE
         if self.reports_position:
             features |= ValveEntityFeature.SET_POSITION

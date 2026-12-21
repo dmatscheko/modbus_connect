@@ -79,11 +79,11 @@ _TYPES: dict[str, tuple[int, bool | None]] = {
     "float32": (32, None),
     "float64": (64, None),
 }
-# A register read is at most 125 words, which also bounds a string.
 SUFFIX = ".mbmap.json"
 # The longest entity key and entity name taken over from a map.
 _MAX_KEY = 64
 _MAX_NAME = 120
+# A register read is at most 125 words, which also bounds a string.
 _MAX_WORDS = 125
 # The open side of a float setting without a declared limit.
 _FLOAT_LIMIT = 1e12
@@ -1286,7 +1286,6 @@ IMPORTER = Importer(
     parse=parse,
     convert=convert,
     file_id=lambda folder, name: f"maps/{folder}/{name}",
-    filename=filename_for,
     caution=(
         "check the device's manual before writing to it: the library's maps are",
         "mostly written from documentation, not tested on hardware.",

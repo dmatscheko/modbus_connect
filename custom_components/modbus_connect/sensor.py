@@ -9,7 +9,7 @@ from typing import Any
 from homeassistant.components.sensor import RestoreSensor, SensorEntity
 from homeassistant.const import EntityCategory
 from homeassistant.core import callback
-from homeassistant.helpers.entity import Entity, EntityDescription
+from homeassistant.helpers.entity import Entity
 from homeassistant.helpers.typing import StateType
 
 from .coordinator import ModbusConnectCoordinator
@@ -67,9 +67,8 @@ class ModbusConnectIntegralSensor(ModbusConnectTemplateEntity, RestoreSensor):
         self,
         coordinator: ModbusConnectCoordinator,
         tdef: TemplateDef,
-        description: EntityDescription | None = None,
     ) -> None:
-        super().__init__(coordinator, tdef, description)
+        super().__init__(coordinator, tdef)
         self._method: str = tdef.config["integrate"]
         # Seconds per accumulated unit: 3_600_000 for W -> kWh, else ``per``.
         self._divisor: float = tdef.config["integrate_divisor"]

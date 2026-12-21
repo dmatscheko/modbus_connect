@@ -58,9 +58,6 @@ _LOGGER = logging.getLogger(__name__)
 
 type ModbusConnectConfigEntry = ConfigEntry[ModbusConnectCoordinator]
 
-# A read_register template that is just one key, e.g. "{{ other_key }}". Rendering
-# through Jinja would stringify the source value; plain references instead copy it
-# as-is, which keeps non-string values (a time readback's datetime.time) intact.
 # Home Assistant fires the refreshes one tick apart, give or take event-loop
 # latency. An entity is due on the tick its interval lands on, so the due check
 # allows this many seconds of that jitter — without it "exactly one interval
@@ -68,6 +65,9 @@ type ModbusConnectConfigEntry = ConfigEntry[ModbusConnectCoordinator]
 # 1 s granularity of intervals, so it never pulls a poll onto an earlier tick.
 _DUE_SLACK = 0.5
 
+# A read_register template that is just one key, e.g. "{{ other_key }}". Rendering
+# through Jinja would stringify the source value; plain references instead copy it
+# as-is, which keeps non-string values (a time readback's datetime.time) intact.
 _DIRECT_LINK = re.compile(r"\s*\{\{\s*([A-Za-z_]\w*)\s*\}\}\s*\Z")
 
 
@@ -731,12 +731,7 @@ class ModbusConnectCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if names:
             async with self.client.lock:
                 if not await self.client.ensure_connected():
-                    raise HomeAssistantError(
-                        f"Cannot connect to {self.client.target}",
-                        translation_domain=DOMAIN,
-                        translation_key="cannot_connect",
-                        translation_placeholders={"target": self.client.target},
-                    )
+                    raise self._cannot_connect()
                 for name in names:
                     defn = self.entity_defs[name]
                     try:
@@ -1240,6 +1235,15 @@ class ModbusConnectCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             _LOGGER.debug("%s: pre-write read of %s failed: %s", self.name, defn.key, err)
             return None
 
+    def _cannot_connect(self) -> HomeAssistantError:
+        """The error of an action that found the connection down."""
+        return HomeAssistantError(
+            f"Cannot connect to {self.client.target}",
+            translation_domain=DOMAIN,
+            translation_key="cannot_connect",
+            translation_placeholders={"target": self.client.target},
+        )
+
     def _decoded_or_default(self, defn: EntityDef) -> Any:
         """The entity's value decoded from the cache, else its optimistic default."""
         value = self._decode(defn)
@@ -1279,12 +1283,7 @@ class ModbusConnectCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         try:
             async with self.client.lock:
                 if not await self.client.ensure_connected():
-                    raise HomeAssistantError(
-                        f"Cannot connect to {self.client.target}",
-                        translation_domain=DOMAIN,
-                        translation_key="cannot_connect",
-                        translation_placeholders={"target": self.client.target},
-                    )
+                    raise self._cannot_connect()
                 value, wrote = await self._perform_write(defn, value)
                 written = True
                 if wrote and defn.key in self._link_sources:

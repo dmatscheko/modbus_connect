@@ -14,7 +14,6 @@ from homeassistant.components.climate import (
     HVACMode,
 )
 from homeassistant.const import ATTR_TEMPERATURE, UnitOfTemperature
-from homeassistant.helpers.entity import EntityDescription
 
 from .coordinator import ModbusConnectCoordinator
 from .entity import ModbusConnectTemplateEntity, platform_setup
@@ -36,9 +35,8 @@ class ModbusConnectClimate(ModbusConnectTemplateEntity, ClimateEntity):
         self,
         coordinator: ModbusConnectCoordinator,
         tdef: TemplateDef,
-        description: EntityDescription | None = None,
     ) -> None:
-        super().__init__(coordinator, tdef, description)
+        super().__init__(coordinator, tdef)
         cfg = tdef.config
         self._temperature_unit: str = cfg.get(
             "temperature_unit", UnitOfTemperature.CELSIUS

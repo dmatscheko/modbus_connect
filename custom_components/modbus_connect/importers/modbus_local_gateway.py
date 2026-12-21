@@ -490,7 +490,6 @@ IMPORTER = Importer(
     parse=parse,
     convert=convert,
     file_id=lambda _folder, name: name,
-    filename=filename_for,
     caution=(
         "check the device's manual before writing to it: the file was converted",
         "automatically from a community file of another integration.",

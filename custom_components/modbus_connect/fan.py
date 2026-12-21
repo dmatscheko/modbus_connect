@@ -5,7 +5,6 @@ from __future__ import annotations
 from typing import Any
 
 from homeassistant.components.fan import FanEntity, FanEntityFeature
-from homeassistant.helpers.entity import EntityDescription
 
 from .coordinator import ModbusConnectCoordinator
 from .entity import ModbusConnectTemplateEntity, platform_setup
@@ -22,9 +21,8 @@ class ModbusConnectFan(ModbusConnectTemplateEntity, FanEntity):
         self,
         coordinator: ModbusConnectCoordinator,
         tdef: TemplateDef,
-        description: EntityDescription | None = None,
     ) -> None:
-        super().__init__(coordinator, tdef, description)
+        super().__init__(coordinator, tdef)
         cfg = tdef.config
         features = FanEntityFeature.TURN_ON | FanEntityFeature.TURN_OFF
         # HA shows percentage/preset only when the feature flag is set, so a

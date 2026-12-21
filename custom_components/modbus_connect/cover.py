@@ -5,7 +5,6 @@ from __future__ import annotations
 from typing import Any
 
 from homeassistant.components.cover import ATTR_POSITION, CoverEntity, CoverEntityFeature
-from homeassistant.helpers.entity import EntityDescription
 
 from .coordinator import ModbusConnectCoordinator
 from .entity import ModbusConnectTemplateEntity, closed_from_position, platform_setup
@@ -22,9 +21,8 @@ class ModbusConnectCover(ModbusConnectTemplateEntity, CoverEntity):
         self,
         coordinator: ModbusConnectCoordinator,
         tdef: TemplateDef,
-        description: EntityDescription | None = None,
     ) -> None:
-        super().__init__(coordinator, tdef, description)
+        super().__init__(coordinator, tdef)
         cfg = tdef.config
         features = CoverEntityFeature(0)
         if "open_cover" in cfg:
