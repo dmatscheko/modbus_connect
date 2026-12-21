@@ -407,7 +407,9 @@ result written back. If that read fails, nothing is written.
 entity shows this value until written, then optimistically its last written
 value (an option label for a `select`, a number for a `number`). For "direct
 control" registers that echo nothing useful, or share an address with an
-unrelated read.
+unrelated read. The last written value is kept across reloads and restarts (it
+is the only record of what the register holds) and forgotten when it no longer
+fits the entity or the device is removed.
 
 **`optimistic_default`** — Read the register as usual, but fall back to this
 value when it decodes to nothing (undecodable / out of range) — keeps a

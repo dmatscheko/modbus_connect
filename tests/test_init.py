@@ -1387,3 +1387,30 @@ async def test_setup_on_a_tested_or_user_file_tells_nothing(hass: HomeAssistant)
     assert await setup_entry(hass, entry, make_client())
     assert not ir.async_get(hass).issues
     assert [p.name for p in (Path(hass.config.config_dir) / DOMAIN).glob("*.yaml")] == ["acme_x1.yaml"]
+
+
+async def test_a_reload_right_after_a_write_keeps_the_value(
+    hass: HomeAssistant, hass_storage
+) -> None:
+    entry = make_entry("static.yaml")
+    directory = Path(hass.config.config_dir) / "modbus_connect"
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "static.yaml").write_text(
+        "device: {manufacturer: Acme, model: S}\nholding:\n"
+        "  t: {address: 0, ha: {platform: sensor}}\n"
+        "  cmd: {address: 1, static_value: 0, ha: {platform: number, min: 0, max: 9}}\n",
+        encoding="utf-8",
+    )
+    assert await setup_entry(hass, entry, make_client())
+    number = eid(hass, entry, "number", "cmd")
+    await hass.services.async_call(
+        "number", "set_value", {"entity_id": number, "value": 5}, blocking=True
+    )
+    with patch.object(ModbusBlockClient, "acquire", return_value=make_client()):
+        assert await hass.config_entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done()
+    assert float(hass.states.get(number).state) == 5
+    # and nothing is left once the entry is gone
+    await hass.config_entries.async_remove(entry.entry_id)
+    await hass.async_block_till_done()
+    assert not [key for key in hass_storage if key.endswith(".written")]

@@ -10,6 +10,7 @@ import struct
 import time
 from collections import deque
 from collections.abc import Callable, Iterator
+from datetime import time as dt_time
 from datetime import timedelta
 from typing import Any
 
@@ -18,6 +19,7 @@ from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, TemplateError
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
+from homeassistant.helpers.storage import Store
 from homeassistant.helpers.template import Template
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
@@ -44,6 +46,8 @@ from .const import (
 from .issues import async_clear_quarantined, async_report_quarantined
 from .models import (
     TABLE_COIL,
+    TYPE_STRING,
+    TYPE_TIME,
     DeviceDef,
     EntityDef,
     Span,
@@ -70,6 +74,29 @@ _DUE_SLACK = 0.5
 # through Jinja would stringify the source value; plain references instead copy it
 # as-is, which keeps non-string values (a time readback's datetime.time) intact.
 _DIRECT_LINK = re.compile(r"\s*\{\{\s*([A-Za-z_]\w*)\s*\}\}\s*\Z")
+
+
+def written_store(hass: HomeAssistant, entry_id: str) -> Store[dict[str, Any]]:
+    """Where an entry keeps the last value written to each of its registers
+    that are never read (``static_value``): there is no other record of what
+    such a register holds, so without it every reload showed the file's
+    initial value again."""
+    return Store(hass, 1, f"{DOMAIN}.{entry_id}.written")
+
+
+def _from_stored(defn: EntityDef, stored: Any) -> Any:
+    """A stored written value as the entity shows it, or None if it no longer
+    fits the entity (the device file changed, or its language did)."""
+    if defn.type == TYPE_TIME:
+        try:
+            return dt_time.fromisoformat(stored) if isinstance(stored, str) else None
+        except ValueError:
+            return None
+    if defn.value_map is not None:
+        return stored if stored in defn.value_map.values() else None
+    if defn.type == TYPE_STRING:
+        return stored if isinstance(stored, str) else None
+    return stored if isinstance(stored, (int, float)) else None
 
 
 def render_over_values(
@@ -324,6 +351,11 @@ class ModbusConnectCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._static = [
             e for e in device.entities if e.static_value is not None and e.key in needed
         ]
+        # What was last written to them (and to the ones hidden now, which show
+        # it again when their group is back): kept across reloads and restarts.
+        self._written: dict[str, Any] = {}
+        self._written_changed = False
+        self._written_store = written_store(hass, entry.entry_id) if self._static else None
         # Per read_register entity: the polled keys its template reads, and whether
         # it reads nothing else (then its value can only change when one of those
         # is re-read — see _async_update_data and missing).
@@ -838,8 +870,40 @@ class ModbusConnectCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         so they are available before the first write."""
         data: dict[str, Any] = dict(self.data) if self.data else {}
         for defn in self._static:
-            data.setdefault(defn.key, defn.static_value)
+            data.setdefault(defn.key, self._written.get(defn.key, defn.static_value))
         return data
+
+    async def async_restore_written(self) -> None:
+        """Bring back what was last written to the never-read registers; call
+        before the first refresh."""
+        if self._written_store is None:
+            return
+        stored = await self._written_store.async_load() or {}
+        for defn in self.device_def.entities:
+            if defn.static_value is None:
+                continue
+            value = _from_stored(defn, stored.get(defn.key))
+            if value is not None:
+                self._written[defn.key] = value
+
+    def _remember_written(self, defn: EntityDef, value: Any) -> None:
+        if self._written_store is None or defn.static_value is None or value is None:
+            return
+        self._written[defn.key] = value
+        self._written_changed = True
+        self._written_store.async_delay_save(self._written_record, 1)
+
+    def _written_record(self) -> dict[str, Any]:
+        return {
+            key: val.isoformat() if isinstance(val, dt_time) else val
+            for key, val in self._written.items()
+        }
+
+    async def async_save_written(self) -> None:
+        """Save now instead of in a moment, and wait for a save under way: what
+        loads the entry next reads the record at once. Call on unload."""
+        if self._written_store is not None and self._written_changed:
+            await self._written_store.async_save(self._written_record())
 
     def async_add_refresh_callback(
         self, refresh_callback: Callable[[dict[str, Any]], None]
@@ -1516,6 +1580,7 @@ class ModbusConnectCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             data = self._published(read)
             if publish:
                 data[defn.key] = confirmed
+                self._remember_written(defn, confirmed)
             # Not async_set_updated_data: that also reschedules the next poll,
             # so writes arriving faster than the poll interval (an automation
             # steering a setpoint) would postpone polling indefinitely.

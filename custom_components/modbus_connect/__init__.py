@@ -20,7 +20,7 @@ from .const import (
     FRAMER_SOCKET,
     PLATFORMS,
 )
-from .coordinator import ModbusConnectConfigEntry, ModbusConnectCoordinator
+from .coordinator import ModbusConnectConfigEntry, ModbusConnectCoordinator, written_store
 from .issues import (
     async_clear_entry_issues,
     async_report_invalid_device_file,
@@ -76,6 +76,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ModbusConnectConfigEntry
     # after this point can never leak the shared client's refcount.
     entry.async_on_unload(lambda: client.release(entry.entry_id))
     coordinator = ModbusConnectCoordinator(hass, entry, client, device)
+    await coordinator.async_restore_written()
     await coordinator.async_config_entry_first_refresh()
 
     # Fill firmware/hardware/serial from the first read before entities (and the
@@ -109,10 +110,14 @@ async def async_unload_entry(hass: HomeAssistant, entry: ModbusConnectConfigEntr
     """Unload a device; the on-unload callback drops the gateway reference."""
     unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unloaded:
+        # A reload reads the record again right away.
+        await entry.runtime_data.async_save_written()
         async_clear_entry_issues(hass, entry.entry_id)
     return unloaded
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: ModbusConnectConfigEntry) -> None:
-    """A removed entry (even one that never loaded) leaves no issues behind."""
+    """A removed entry (even one that never loaded) leaves no issues behind,
+    and no record of what was written to its device."""
     async_clear_entry_issues(hass, entry.entry_id)
+    await written_store(hass, entry.entry_id).async_remove()

@@ -969,6 +969,112 @@ async def test_read_register_expression_renders_via_jinja(hass, monkeypatch):
     assert coordinator.data["charge_current"] == pytest.approx(25.0)
 
 
+async def test_static_value_entity_keeps_what_was_written_across_a_reload(
+    hass, monkeypatch, hass_storage
+):
+    from datetime import time as time_of_day
+
+    from pytest_homeassistant.common import flush_store
+
+    from custom_components.modbus_connect.coordinator import (
+        ModbusConnectCoordinator,
+        written_store,
+    )
+
+    select = EntityDef(
+        key="mode", platform="select", address=1,
+        value_map={0: "Disabled", 1: "Enabled"}, static_value="Disabled", ha={},
+    )
+    number = EntityDef(
+        key="limit", platform="number", address=2, static_value=0,
+        ha={"native_min_value": 0, "native_max_value": 100},
+    )
+    start = EntityDef(
+        key="start", platform="time", address=3, type="time",
+        static_value=time_of_day(0, 0), ha={},
+    )
+    untouched = EntityDef(
+        key="untouched", platform="number", address=4, static_value=7,
+        ha={"native_min_value": 0, "native_max_value": 100},
+    )
+    device = make_device(select, number, start, untouched)
+    client = FakeClient({})
+    first = await make_coordinator(hass, device, client, monkeypatch, FakeTime())
+    await first.async_restore_written()  # nothing stored yet
+    await first.async_refresh()
+    await first.async_write(select, "Enabled")
+    await first.async_write(number, 42)
+    await first.async_write(start, time_of_day(6, 30))
+    await flush_store(first._written_store)
+
+    # the entry is reloaded: a new coordinator for the same entry
+    again = ModbusConnectCoordinator(hass, first.config_entry, FakeClient({}), device)
+    await again.async_restore_written()
+    await again.async_refresh()
+    assert again.data == {
+        "mode": "Enabled", "limit": 42, "start": time_of_day(6, 30), "untouched": 7,
+    }
+
+    # a file that changed: a label that is gone and a value of another kind are dropped
+    changed = make_device(
+        EntityDef(key="mode", platform="select", address=1,
+                  value_map={0: "Off", 1: "On"}, static_value="Off", ha={}),
+        EntityDef(key="limit", platform="text", address=2, type="string", count=2,
+                  static_value="", ha={}),
+    )
+    other = ModbusConnectCoordinator(hass, first.config_entry, FakeClient({}), changed)
+    await other.async_restore_written()
+    await other.async_refresh()
+    assert other.data == {"mode": "Off", "limit": ""}
+
+    # removing the entry removes the record
+    await written_store(hass, first.entry_id).async_remove()
+    gone = ModbusConnectCoordinator(hass, first.config_entry, FakeClient({}), device)
+    await gone.async_restore_written()
+    await gone.async_refresh()
+    assert gone.data["mode"] == "Disabled"
+
+
+async def test_written_value_of_a_hidden_entity_is_kept(hass, monkeypatch, hass_storage):
+    from custom_components.modbus_connect.const import OPTION_ENABLED_GROUPS
+    from custom_components.modbus_connect.coordinator import ModbusConnectCoordinator
+
+    limits = {"native_min_value": 0, "native_max_value": 9}
+    x = EntityDef(key="x", platform="number", address=1, static_value=0, groups=("g",), ha=limits)
+    y = EntityDef(key="y", platform="number", address=2, static_value=0, groups=("h",), ha=limits)
+    device = make_device(x, y)
+    first = await make_coordinator(
+        hass, device, FakeClient({}), monkeypatch, FakeTime(),
+        options={OPTION_ENABLED_GROUPS: ["g", "h"]},
+    )
+    entry = first.config_entry
+
+    async def reloaded(groups):
+        hass.config_entries.async_update_entry(entry, options={OPTION_ENABLED_GROUPS: groups})
+        coordinator = ModbusConnectCoordinator(hass, entry, FakeClient({}), device)
+        await coordinator.async_restore_written()
+        await coordinator.async_refresh()
+        return coordinator
+
+    await first.async_refresh()
+    await first.async_write(x, 5)
+    await first.async_save_written()  # an unload does not wait for the delayed save
+    hidden = await reloaded(["h"])
+    assert "x" not in hidden.data
+    await hidden.async_write(y, 3)
+    await hidden.async_save_written()
+    assert (await reloaded(["g", "h"])).data == {"x": 5, "y": 3}
+
+
+async def test_no_record_is_kept_without_never_read_registers(hass, monkeypatch, hass_storage):
+    coordinator = await make_coordinator(
+        hass, make_device(sensor("a", 0)), FakeClient({0: 1}), monkeypatch, FakeTime()
+    )
+    await coordinator.async_restore_written()
+    assert coordinator._written_store is None
+    assert not [key for key in hass_storage if key.endswith(".written")]
+
+
 async def test_static_value_entity_never_reads_and_writes_fc16(hass, monkeypatch):
     # a write-only command register: shown from static_value, never read, written via FC16
     client = FakeClient({})
