@@ -2062,3 +2062,20 @@ def test_a_silent_register_does_not_hide_the_ones_read_with_it():
     snap = sc.snapshot()
     assert {r["address"] for r in snap["rows"]} >= set(range(11, 20))
     assert snap["at_end"] is False
+
+
+def test_importing_a_project_of_another_device_disconnects():
+    sc = scanner.Scanner(None, table="holding", start=0, count=4, max_read=4)
+    sc.connect(mode="demo")
+    project = sc.full_state()
+    sc.load_state(project)  # the same connection: nothing to change
+    assert sc.connected
+    sc.load_state({**project, "connection": {}})  # names none: the live one stays
+    assert sc.connected and sc.connection["mode"] == "demo"
+    other = {"mode": "tcp", "host": "gw-old", "port": 1502, "device_id": 5}
+    with pytest.raises((KeyError, TypeError, ValueError)):
+        sc.load_state({**project, "connection": other, "cells": [{"no": "address"}]})
+    assert sc.connected and sc.connection["mode"] == "demo"
+    sc.load_state({**project, "connection": other})
+    assert not sc.connected
+    assert (sc.connection["host"], sc.connection["device_id"]) == ("gw-old", 5)

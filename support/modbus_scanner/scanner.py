@@ -1319,24 +1319,11 @@ class Scanner:
                 "override": self.override,
                 "cells": cells}
 
-    def load_state(self, data: dict[str, Any]) -> None:
-        cfg = data.get("config", {})
-        # restore only Count / Per-read (keep the current table, position, and filter); the table
-        # was historically in the export too, so still fall back to it for the old single-table 'rows'.
-        self.reconfigure(table=self.table, start=self.start, filter_mode=self.filter,
-                         count=int(cfg.get("count", self.count)),
-                         max_read=int(cfg.get("max_read", self.max_read)))
-        self.page_size = self.count   # Count is the rows-per-page in every view -> apply the import
-        conn = data.get("connection")
-        if isinstance(conn, dict):   # bring the connection settings back (but stay disconnected)
-            self.connection = {"mode": str(conn.get("mode", "")), "host": str(conn.get("host", "")),
-                               "port": int(conn.get("port") or 502), "device_id": int(conn.get("device_id") or 1),
-                               "timeout": float(conn.get("timeout") or 2.0),
-                               "retries": int(conn.get("retries") or _DEAD_AFTER_DEFAULT)}
-        self.scan_index = int(data.get("scan_index", 0))
-        # accept the cross-table 'cells' list, or an older single-table 'rows' export —
-        # parsed fully BEFORE anything is replaced, so a malformed file (the caller turns
-        # the raised error into a 400) can't leave the session half-wiped
+    def _parse_cells(
+        self, data: dict[str, Any], cfg: dict[str, Any]
+    ) -> tuple[dict[tuple[str, int], Cell], set[tuple[str, int]]]:
+        """A project's remembered registers and the given-up-on ones among them: from the
+        cross-table 'cells' list, or an older single-table 'rows' export."""
         entries = data.get("cells")
         if entries is None:
             entries = [{**r, "table": cfg.get("table", self.table)} for r in data.get("rows", [])]
@@ -1353,6 +1340,38 @@ class Scanner:
             cells[(table, addr)] = cell
             if cell.error == "not served":
                 bad.add((table, addr))
+        return cells, bad
+
+    def load_state(self, data: dict[str, Any]) -> None:
+        cfg = data.get("config", {})
+        # Parsed fully BEFORE anything is replaced, so a malformed file (the caller turns
+        # the raised error into a 400) can't leave the session half-wiped.
+        cells, bad = self._parse_cells(data, cfg)
+        conn = data.get("connection")
+        connection = None
+        if isinstance(conn, dict):
+            connection = {"mode": str(conn.get("mode", "")), "host": str(conn.get("host", "")),
+                          "port": int(conn.get("port") or 502), "device_id": int(conn.get("device_id") or 1),
+                          "timeout": float(conn.get("timeout") or 2.0),
+                          "retries": int(conn.get("retries") or _DEAD_AFTER_DEFAULT)}
+        # restore only Count / Per-read (keep the current table, position, and filter); the table
+        # was historically in the export too, so still fall back to it for the old single-table 'rows'.
+        self.reconfigure(table=self.table, start=self.start, filter_mode=self.filter,
+                         count=int(cfg.get("count", self.count)),
+                         max_read=int(cfg.get("max_read", self.max_read)))
+        self.page_size = self.count   # Count is the rows-per-page in every view -> apply the import
+        # Bring the connection settings back, for the user to Connect with. A live link to
+        # another device is dropped: its settings and readings would pass for the project's.
+        # A project that never had a connection leaves the live one alone.
+        if connection is not None and self.connected:
+            target = ("mode", "host", "port", "device_id")
+            if connection["mode"] != "demo" and not connection["host"]:
+                connection = None
+            elif any(connection[k] != self.connection.get(k) for k in target):
+                self.disconnect()
+        if connection is not None:
+            self.connection = connection
+        self.scan_index = int(data.get("scan_index", 0))
         self.cells, self._bad, self._misses = cells, bad, {}
         mapping = data.get("mapping")
         if mapping:
