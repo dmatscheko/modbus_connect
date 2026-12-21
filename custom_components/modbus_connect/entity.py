@@ -324,6 +324,13 @@ class ModbusConnectTemplateEntity(CoordinatorEntity[ModbusConnectCoordinator]):
             )
         return target
 
+    def _action_entity(self, name: str) -> str:
+        """Key of the entity a configured action writes to right now."""
+        target = self._tdef.config[name]
+        if isinstance(target, SwitchTarget):
+            target = self._resolve_switch(name, target)
+        return str(target.entity)
+
     async def _run_action(self, name: str, value: Any | None = None) -> None:
         """Execute a configured write action.
 

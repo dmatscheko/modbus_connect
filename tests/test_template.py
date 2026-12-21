@@ -263,11 +263,61 @@ async def test_template_light(hass, monkeypatch):
     assert light.is_on is False
 
     await light.async_turn_on(brightness=200)
-    assert client.written[-1] == (8, [200])
+    assert client.written[1:] == [(8, [200])]  # one register: no flash at 255 first
     assert light.brightness == 200
 
     await light.async_turn_on()  # without brightness: fixed turn_on value
     assert client.written[-1] == (8, [255])
+
+
+LAMP_YAML = """
+device: {manufacturer: Acme, model: Lamp}
+holding:
+  relay: {address: 0, internal: true}
+  relay_2: {address: 1, internal: true}
+  level: {address: 2, internal: true}
+  zone: {address: 3, internal: true}
+template:
+  lamp:
+    ha: {platform: light}
+    state: "{{ relay > 0 }}"
+    brightness: "{{ level }}"
+    turn_on: {entity: relay, value: 1}
+    turn_off: {entity: relay, value: 0}
+    set_brightness: {entity: level}
+"""
+
+
+async def test_light_with_its_own_on_register_is_turned_on_at_a_brightness(hass, monkeypatch):
+    device = parse_device(yaml.safe_load(LAMP_YAML), "lamp.yaml")
+    client = FakeClient({0: 0, 1: 0, 2: 10, 3: 1})
+    coordinator = await make_coordinator(hass, device, client, monkeypatch, FakeTime())
+    await coordinator.async_refresh()
+    light = make_entity(hass, ModbusConnectLight, coordinator, template_def(device, "lamp"))
+    assert light.is_on is False
+    await light.async_turn_on(brightness=200)
+    assert client.written == [(0, [1]), (2, [200])]
+    assert (light.is_on, light.brightness) == (True, 200)
+    await light.async_turn_on(brightness=90)  # already on: only the level changes
+    assert client.written[2:] == [(2, [90])]
+
+
+async def test_light_on_register_chosen_by_a_selector(hass, monkeypatch):
+    doc = yaml.safe_load(LAMP_YAML)
+    doc["template"]["lamp"]["turn_on"] = {
+        "by": "{{ zone }}",
+        "cases": {1: {"entity": "relay_2", "value": 1}, 2: {"entity": "level", "value": 255}},
+    }
+    device = parse_device(doc, "lamp.yaml")
+    client = FakeClient({0: 0, 1: 0, 2: 10, 3: 1})
+    coordinator = await make_coordinator(hass, device, client, monkeypatch, FakeTime())
+    await coordinator.async_refresh()
+    light = make_entity(hass, ModbusConnectLight, coordinator, template_def(device, "lamp"))
+    await light.async_turn_on(brightness=200)
+    assert client.written == [(1, [1]), (2, [200])]
+    coordinator.data["zone"] = 2  # now "on" is a level of the same register
+    await light.async_turn_on(brightness=90)
+    assert client.written[2:] == [(2, [90])]
 
 
 async def test_template_switch(hass, monkeypatch):

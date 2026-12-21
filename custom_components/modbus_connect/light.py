@@ -38,10 +38,14 @@ class ModbusConnectLight(ModbusConnectTemplateEntity, LightEntity):
         return self.render_level("brightness", 255)
 
     async def async_turn_on(self, **kwargs: Any) -> None:
-        if ATTR_BRIGHTNESS in kwargs and "set_brightness" in self._tdef.config:
-            await self._run_action("set_brightness", kwargs[ATTR_BRIGHTNESS])
-        else:
+        if ATTR_BRIGHTNESS not in kwargs or "set_brightness" not in self._tdef.config:
             await self._run_action("turn_on")
+            return
+        # A light with an on/off register of its own needs both writes. Where one
+        # register is both, "on" is a level too: writing it first would flash.
+        if self._action_entity("turn_on") != self._action_entity("set_brightness"):
+            await self._run_action("turn_on")
+        await self._run_action("set_brightness", kwargs[ATTR_BRIGHTNESS])
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         await self._run_action("turn_off")
