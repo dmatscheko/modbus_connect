@@ -569,6 +569,16 @@ async def test_build_from_the_users_own_sources(hass: HomeAssistant) -> None:
     (sources / "only-rules").mkdir()  # no device.yaml: nothing to build from
     (sources / "broken").mkdir()
     (sources / "broken" / "device.yaml").write_text("device: {manufacturer: A}\n", encoding="utf-8")
+    for slug, device_text, rules in (
+        ("empty-entity", "device: {manufacturer: A, model: B}\nholding:\n  x:\n", ""),
+        ("bad-pattern", LOCAL_DEVICE, "ops: [{remove: true, where: {key_matches: '['}}]\n"),
+        ("bad-ops", LOCAL_DEVICE, "ops: [remove]\n"),
+        ("bad-rules", LOCAL_DEVICE, "- a list\n"),
+    ):
+        (sources / slug).mkdir()
+        (sources / slug / "device.yaml").write_text(device_text, encoding="utf-8")
+        if rules:
+            (sources / slug / "augment.yaml").write_text(rules, encoding="utf-8")
 
     result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
     choices = next(iter(result["data_schema"].schema.values())).container
@@ -577,10 +587,11 @@ async def test_build_from_the_users_own_sources(hass: HomeAssistant) -> None:
     assert result["step_id"] == "import_local"
     assert result["description_placeholders"]["folder"] == str(sources)
     assert list(next(iter(result["data_schema"].schema.values())).config["options"]) == [
-        "broken", "my-device"]
+        "bad-ops", "bad-pattern", "bad-rules", "broken", "empty-entity", "my-device"]
 
-    result = await step(hass, result, {CONF_IMPORT_SLUG: "broken"})
-    assert result["errors"] == {"base": "import_invalid"}
+    for slug in ("broken", "empty-entity", "bad-pattern", "bad-ops", "bad-rules"):
+        result = await step(hass, result, {CONF_IMPORT_SLUG: slug})
+        assert result["errors"] == {"base": "import_invalid"}, slug
 
     result = await step(hass, result, {CONF_IMPORT_SLUG: "my-device"})
     assert result["step_id"] == "import_save"

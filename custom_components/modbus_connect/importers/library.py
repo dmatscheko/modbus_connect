@@ -12,6 +12,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -86,6 +87,14 @@ def _mlg_catalog(data: bytes) -> list[CatalogEntry]:
     if not entries:
         raise ConvertError("the repository lists no device file")
     return sorted(entries, key=lambda e: e.model.lower())
+
+
+# What building a device file raises for a downloaded file, a device.yaml or an
+# augment.yaml that is not what it should be: a schema error, a value or a whole
+# block of the wrong kind, a broken pattern in a rule.
+_INVALID = (
+    ValueError, KeyError, TypeError, AttributeError, re.error, DeviceSchemaError, yaml.YAMLError
+)
 
 
 def _sha256_ok(data: bytes, expected: str) -> bool:
@@ -201,7 +210,7 @@ def _convert(hass_dir: Path, key: str, data: bytes, entry: CatalogEntry) -> Impo
         if entry.status:
             conversion.status = entry.status  # the list is what the user was shown
         return _build(hass_dir, key, conversion, entry.path, None)
-    except (ValueError, KeyError, TypeError, DeviceSchemaError, yaml.YAMLError) as err:
+    except _INVALID as err:
         raise LibraryError("import_invalid", f"{entry.path}: {err}") from err
 
 
@@ -243,7 +252,7 @@ def _build_local(hass_dir: Path, slug: str) -> Import:
         built = augment.build(
             augment.owned_intermediate(slug, sources), slug, header=header, sources=sources
         )
-    except (ValueError, KeyError, TypeError, OSError, DeviceSchemaError, yaml.YAMLError) as err:
+    except (OSError, *_INVALID) as err:
         raise LibraryError("import_invalid", f"{slug}: {err}") from err
     return Import("local", slug, None, built, path)
 
@@ -291,7 +300,7 @@ async def async_save(hass: HomeAssistant, pending: Import, groups: list[str]) ->
         await hass.async_add_executor_job(_save, pending)
     except FileExistsError as err:
         raise LibraryError("import_exists", str(pending.path)) from err
-    except (OSError, ValueError, DeviceSchemaError) as err:
+    except (OSError, *_INVALID) as err:
         raise LibraryError("import_save_failed", f"{pending.path}: {err}") from err
     return pending.path
 
