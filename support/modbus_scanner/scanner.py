@@ -42,9 +42,11 @@ import argparse
 import bisect
 import contextlib
 import copy
+import ipaddress
 import json
 import math
 import re
+import socket
 import struct
 import sys
 import threading
@@ -55,6 +57,7 @@ from dataclasses import asdict, dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import yaml
 
@@ -2194,9 +2197,68 @@ _POST_QUERIES: dict[str, Callable[[Scanner, dict[str, Any]], Any]] = {
 }
 
 
+def _authority(value: str | None) -> tuple[str, int | None] | None:
+    """Host (lower-case, no brackets) and port of a Host header or an Origin; None if unusable."""
+    if not value:
+        return None
+    try:
+        parts = urlsplit(value if "://" in value else f"//{value}")
+        host, port = parts.hostname, parts.port
+    except ValueError:
+        return None
+    if not host:
+        return None
+    if port is None and parts.scheme:
+        port = {"http": 80, "https": 443}.get(parts.scheme)
+    return host.lower(), port
+
+
+def _is_ip(host: str) -> bool:
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return True
+
+
+def refusal(headers: Any, allowed_hosts: frozenset[str], *, post: bool) -> str | None:
+    """Why a request is not served, or None. The tool has no login, so the browser is the
+    risk: any web page open in it can send requests to this server.
+
+    - The Host header must be an IP address, ``localhost`` or one of ``allowed_hosts``. A page
+      that points its own domain name at this machine (DNS rebinding) is refused by that.
+    - A POST that names where it comes from (browsers always do) must come from this page.
+    """
+    target = _authority(headers.get("Host"))
+    if target is None:
+        return "no Host header"
+    host = target[0]
+    if not (_is_ip(host) or host == "localhost" or host in allowed_hosts):
+        return f"this server is not {host}"
+    if not post:
+        return None
+    origin = headers.get("Origin")
+    if origin is not None:
+        source = _authority(origin)
+        port = target[1] if target[1] is not None else 80
+        if source != (host, port):
+            return "the request comes from another site"
+    elif headers.get("Sec-Fetch-Site", "same-origin") not in ("same-origin", "none"):
+        return "the request comes from another site"
+    return None
+
+
 class _Handler(BaseHTTPRequestHandler):
     def log_message(self, *args: Any) -> None:  # quiet; this is a local tool
         pass
+
+    def _refused(self, *, post: bool) -> bool:
+        """Answer 403 to a request from another site or for another host name."""
+        allowed = getattr(self.server, "allowed_hosts", frozenset())
+        reason = refusal(self.headers, allowed, post=post)
+        if reason is not None:
+            self._json({"error": f"refused: {reason}"}, 403)
+        return reason is not None
 
     @property
     def _scanner(self) -> Scanner:
@@ -2222,6 +2284,8 @@ class _Handler(BaseHTTPRequestHandler):
         return json.loads(self.rfile.read(length) or b"{}")
 
     def do_GET(self) -> None:
+        if self._refused(post=False):
+            return
         if self.path in ("/", "/index.html"):
             self._send((HERE / "index.html").read_bytes(), "text/html; charset=utf-8")
         elif self.path == "/api/state":
@@ -2241,6 +2305,8 @@ class _Handler(BaseHTTPRequestHandler):
             self._send(b"not found", "text/plain", 404)
 
     def do_POST(self) -> None:
+        if self._refused(post=True):
+            return
         try:
             body = self._read_body()
         except (ValueError, OSError):
@@ -2283,10 +2349,21 @@ class _Handler(BaseHTTPRequestHandler):
             self._json(self._scanner.snapshot())
 
 
+def allowed_hosts(bind: str) -> frozenset[str]:
+    """The names, besides IP addresses and ``localhost``, the UI may be opened under: none while
+    it is bound to this machine only, else the bind name and this machine's own name."""
+    bind = bind.lower()
+    if bind == "localhost" or (_is_ip(bind) and ipaddress.ip_address(bind).is_loopback):
+        return frozenset()
+    name = socket.gethostname().lower()
+    return frozenset({bind, name, f"{name}.local"} - {""})
+
+
 def serve(scanner: Scanner, host: str, port: int, *, open_browser: bool = True) -> None:
     server = ThreadingHTTPServer((host, port), _Handler)
     server.scanner = scanner  # type: ignore[attr-defined]
     server.lock = threading.Lock()  # type: ignore[attr-defined]
+    server.allowed_hosts = allowed_hosts(host)  # type: ignore[attr-defined]
     url = f"http://{host if host != '0.0.0.0' else '127.0.0.1'}:{port}"
     print(f"modbus-scanner on {url}  (Ctrl-C to stop)")
     if open_browser:

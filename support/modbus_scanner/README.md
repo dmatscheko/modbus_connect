@@ -36,7 +36,10 @@ Run it from a checkout of this repository (it imports the integration's
 modules). `.venv/bin/python` is the Python of the checkout's virtual
 environment, which does not exist after a fresh clone — create it once as
 described in [Development → Set up](../../docs/development.md#set-up). It opens <http://127.0.0.1:8765> (`--no-open` to skip
-that, `--web-port` to move it). CLI flags — `--table`, `--start`, `--count`,
+that, `--web-port` to move it). The tool has no login. It is bound to this
+machine (`--web-host` changes that) and answers only its own page: a request
+sent by another web page open in the same browser, or one that reaches it under
+a foreign host name, gets a 403. CLI flags — `--table`, `--start`, `--count`,
 `--max-read`, `--port`, `--timeout`, `--retries`, `--device` — only seed the
 initial values; everything is also set in the UI. The **Demo** device fakes a
 device with static config registers, a fast and a slow counter, a sine, a

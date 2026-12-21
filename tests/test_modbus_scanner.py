@@ -1797,7 +1797,8 @@ def _disconnect_via_handler(sc, lock):
     h = scanner._Handler.__new__(scanner._Handler)
     h.server = type("S", (), {"scanner": sc, "lock": lock})()
     h.path = "/api/disconnect"
-    h.headers = {"Content-Length": "2"}
+    h.headers = {"Content-Length": "2", "Host": "127.0.0.1:8765",
+                 "Origin": "http://127.0.0.1:8765"}
     h.rfile = io.BytesIO(b"{}")
     sent = {}
     h._json = lambda payload, status=200: sent.update(payload=payload, status=status)
@@ -1933,3 +1934,64 @@ def test_generate_writes_no_connection_without_a_device_that_answered(monkeypatc
     silent = scanner.Scanner(table="holding", start=0, count=4, max_read=4)
     silent.connect(mode="tcp", host="gw.example", port=502, device_id=1)
     assert "connection" not in _generated_device(silent)
+
+
+# --- requests from other sites --------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("headers", "post", "refused"),
+    [
+        ({"Host": "127.0.0.1:8765"}, False, False),
+        ({"Host": "localhost:8765"}, False, False),
+        ({"Host": "[::1]:8765"}, False, False),
+        ({"Host": "192.168.1.20:8765"}, False, False),
+        ({}, False, True),
+        # a foreign name that resolves to this machine (DNS rebinding)
+        ({"Host": "evil.example:8765"}, False, True),
+        ({"Host": "evil.example:8765", "Origin": "http://evil.example:8765"}, True, True),
+        # the page itself
+        ({"Host": "127.0.0.1:8765", "Origin": "http://127.0.0.1:8765"}, True, False),
+        ({"Host": "LOCALHOST:8765", "Origin": "http://localhost:8765"}, True, False),
+        # another page open in the same browser
+        ({"Host": "127.0.0.1:8765", "Origin": "https://evil.example"}, True, True),
+        ({"Host": "127.0.0.1:8765", "Origin": "http://127.0.0.1:9000"}, True, True),
+        ({"Host": "127.0.0.1:8765", "Origin": "http://localhost:8765"}, True, True),
+        ({"Host": "127.0.0.1:8765", "Origin": "null"}, True, True),
+        ({"Host": "127.0.0.1:8765", "Sec-Fetch-Site": "cross-site"}, True, True),
+        # no browser (curl): nothing says where it comes from
+        ({"Host": "127.0.0.1:8765"}, True, False),
+    ],
+)
+def test_requests_from_other_sites_are_refused(headers, post, refused):
+    assert (scanner.refusal(headers, frozenset(), post=post) is not None) is refused
+
+
+def test_names_the_ui_may_be_opened_under(monkeypatch):
+    monkeypatch.setattr(scanner.socket, "gethostname", lambda: "Pi")
+    assert scanner.allowed_hosts("127.0.0.1") == frozenset()
+    assert scanner.allowed_hosts("localhost") == frozenset()
+    allowed = scanner.allowed_hosts("0.0.0.0")
+    assert allowed == {"0.0.0.0", "pi", "pi.local"}
+    assert scanner.refusal({"Host": "pi.local:8765"}, allowed, post=False) is None
+    assert scanner.refusal({"Host": "pi.local:8765"}, frozenset(), post=False) is not None
+
+
+def test_handler_answers_403_to_another_site():
+    import io
+
+    sc = scanner.Scanner(FakeDevice({0: 1}).read, table="holding", start=0, count=4, max_read=4)
+    h = scanner._Handler.__new__(scanner._Handler)
+    h.server = type("S", (), {"scanner": sc, "lock": None})()
+    h.path = "/api/clear"
+    h.headers = {"Content-Length": "2", "Host": "127.0.0.1:8765", "Origin": "https://evil.example"}
+    h.rfile = io.BytesIO(b"{}")
+    sent = {}
+    h._json = lambda payload, status=200: sent.update(payload=payload, status=status)
+    h.do_POST()
+    assert sent["status"] == 403
+    assert h.rfile.tell() == 0  # nothing was read, nothing was done
+    h.path = "/api/state"
+    h.headers = {"Host": "evil.example:8765"}
+    h.do_GET()
+    assert sent["status"] == 403
