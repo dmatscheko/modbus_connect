@@ -933,7 +933,8 @@ class Scanner:
             cap = min(self.max_read, limit - len(matched)) if not self.filter else self.max_read
             count = min(cap, 0x10000 - pos) if forward else min(cap, pos + 1)
             start = pos if forward else pos - count + 1
-            if self._read_range(start, count).silent:
+            report = self._read_range(start, count)
+            if report.silent and not report.answered:
                 break   # could not read here — stop; the caller keeps a retryable anchor
             scanned += count
             block = range(start, start + count) if forward else reversed(range(start, start + count))
@@ -950,6 +951,8 @@ class Scanner:
                 matched.append(a)
                 if len(matched) >= limit:
                     break
+            if report.silent:
+                break   # a part did not answer: show the rest, and let ▶ / ◀ try again
             pos = start + count if forward else start - 1
             if dead >= _FILTER_DEAD_RUN:  # a long refused run — the device's map ended here
                 break

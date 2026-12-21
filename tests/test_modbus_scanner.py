@@ -2044,3 +2044,21 @@ def test_an_internal_register_stays_internal_when_edited():
     sc.set_mapping("holding", 7, {"platform": "internal", "type": "time", "advanced": "count: 1"})
     assert sc.map_doc["holding"]["holding_0007"] == {
         "address": 7, "type": "time", "count": 1, "internal": True}
+
+
+def test_a_silent_register_does_not_hide_the_ones_read_with_it():
+    dev = FakeDevice({i: i for i in range(40)})
+
+    def read(table, address, count):
+        if address <= 10 < address + count:
+            return scanner.ReadResult(None, "no answer")
+        return dev.read(table, address, count)
+
+    sc = scanner.Scanner(read, table="holding", start=0, count=10, max_read=64)
+    sc.scan()
+    assert sc._page_addrs == list(range(10))
+    sc._device_seen = True
+    sc.page(forward=True, anchor=10)
+    snap = sc.snapshot()
+    assert {r["address"] for r in snap["rows"]} >= set(range(11, 20))
+    assert snap["at_end"] is False
