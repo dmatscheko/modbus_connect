@@ -362,6 +362,8 @@ integer types only. A writable masked entity also needs `read_modify_write`.
   on coils).
 - With `on_value`: that value reads as on. With no `off_value`, anything else
   is off; with one, other values are unknown.
+- Turning off writes `off_value`, else 0 (false on coils). With `on_value: 0`
+  (or `false`) and no `off_value` it writes 1 (true), since 0 means on there.
 - `off_value` needs `on_value`.
 - These platforms take a plain numeric or bit value — no `map`, `flags` or
   `string`.

@@ -155,10 +155,13 @@ def resolve_on_off(defn: EntityDef, value: Any) -> bool | None:
 def on_off_payload(defn: EntityDef, on: bool) -> Any:
     """Write-side twin of :func:`resolve_on_off`, shared by switch and valve:
     the configured ``on_value``/``off_value`` if any, else a plain boolean on
-    bit tables and 1/0 on registers."""
+    bit tables and 1/0 on registers. With ``on_value: 0`` (or ``false``) and no
+    ``off_value``, off is the other state: 1 (or true)."""
     configured = defn.on_value if on else defn.off_value
     if configured is not None:
         return configured
+    if not on and defn.on_value is not None and not defn.on_value:
+        on = True  # zero means on here, so turning off must not write it
     if defn.table in BIT_TABLES:
         return on
     return 1 if on else 0

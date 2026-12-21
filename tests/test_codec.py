@@ -14,6 +14,7 @@ from custom_components.modbus_connect.codec import (
     encode,
     matches_reference,
 )
+from custom_components.modbus_connect.entity import on_off_payload, resolve_on_off
 from custom_components.modbus_connect.models import EntityDef
 
 
@@ -554,3 +555,28 @@ def test_decode_raw_shows_a_float_as_short_as_its_type_allows():
     words = list(struct.unpack(">HHHH", struct.pack(">d", 1 / 3)))
     assert decode_raw(double, words) == 1 / 3
     assert matches_reference(double, decode_raw(double, words))
+
+
+# --- the payload of turn on / turn off ----------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "on", "off"),
+    [
+        ({}, 1, 0),
+        ({"table": "coil"}, True, False),
+        ({"on_value": 5}, 5, 0),
+        ({"on_value": 2, "off_value": 4}, 2, 4),
+        # zero means on: off is the other state, never the on value again
+        ({"on_value": 0}, 0, 1),
+        ({"on_value": False}, False, 1),
+        ({"table": "coil", "on_value": False}, False, True),
+        ({"on_value": 0, "off_value": 3}, 0, 3),
+    ],
+)
+def test_on_off_payload(kwargs, on, off):
+    defn = e(platform="switch", **kwargs)
+    assert (on_off_payload(defn, True), on_off_payload(defn, False)) == (on, off)
+    # what is written reads back as the state it was written for
+    assert resolve_on_off(defn, on_off_payload(defn, True)) is True
+    assert resolve_on_off(defn, on_off_payload(defn, False)) is False
