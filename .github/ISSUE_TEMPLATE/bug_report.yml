@@ -35,7 +35,7 @@ body:
     id: versions
     attributes:
       label: Versions
-      placeholder: "Home Assistant 2026.7.1, Modbus Connect 0.2.0"
+      placeholder: "Home Assistant 2026.12.1, Modbus Connect 0.7.0"
     validations:
       required: true
   - type: textarea

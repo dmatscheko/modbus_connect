@@ -329,6 +329,7 @@ look:
 | `--markdown` | with `--check`: print the report as Markdown |
 | `--report FILE` | with `--check`: write the report to a file |
 | `--bundled` | for maintainers: regenerate the bundled device files that come from this source |
+| `-v`, `--verbose` | show the converter's notes |
 
 The SolaX converter (`support/converter/solax/`) is a command-line tool only.
 It runs code of the upstream project to read its register tables, which the

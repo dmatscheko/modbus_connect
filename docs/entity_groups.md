@@ -41,9 +41,6 @@ solax-modbus integration offers as checkboxes during setup — except that here
 a switch creates the entities, and starts reading their registers, at any
 time.
 
-Which entities each switch reveals is listed per device on its *groups* page,
-linked from the [supported devices](supported_devices.md) list.
-
 ## Enable all entities (Expert)
 
 While this switch is on, the group selection is ignored and every entity of

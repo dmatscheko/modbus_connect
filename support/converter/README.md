@@ -8,7 +8,8 @@ the same code; see [Importing a device](../../docs/importing_devices.md) for
 the user's side. Everything here runs from the repository's virtualenv:
 
 ```bash
-.venv/bin/python support/converter/<script>.py
+.venv/bin/python support/converter/convert_all.py
+.venv/bin/python support/converter/<source>/<script>.py
 ```
 
 `.venv/` does not exist after a fresh clone; create it once as described in

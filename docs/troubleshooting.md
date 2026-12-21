@@ -47,8 +47,8 @@ something else. The dialog lists each such register with the expected and the
 found value.
 
 - A model code or name that differs: the file is for another model or
-  variant. Pick the right file, or check the device file's `models` in its
-  source.
+  variant. Pick the right file, or check the `reference` values of that
+  register in the device file.
 - A value that looks like the expected one with its bytes or halves swapped,
   or the value of the neighbouring register: the byte order or the addresses
   of the file are off for this device, and other values will be wrong too.

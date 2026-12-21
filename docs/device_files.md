@@ -597,8 +597,8 @@ Every key must be a group some entity actually uses.
 
 ### The "Enable all entities" switch
 
-Besides the per-group switches there can be one **Enable all entities**
-switch. While it is on, group handling is bypassed entirely and every entity
+Besides the per-group switches there can be one **Enable all entities
+(Expert)** switch. While it is on, group handling is bypassed entirely and every entity
 of the file exists — an entity tagged into *no* group is exactly the
 "everything else" tier behind that switch.
 
@@ -839,12 +839,14 @@ translations:
     de: Sommer
 
 device:
+  manufacturer: Dimplex
   model: Brine/water heat pump SI 11TU      # ← translated via the catalog
   group_labels:
     schedule: Schedule / time program       # ← translated
 holding:
   operating_mode:
     address: 1
+    groups: [schedule]
     map:
       0: Summer                              # ← map/flag values translated
       1: Winter
