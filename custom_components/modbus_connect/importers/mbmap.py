@@ -23,9 +23,13 @@ What becomes what
 * ``string`` -> ``sensor``, writable -> ``text``.
 * ``scale`` / ``offset`` -> ``multiplier`` / ``offset``; ``byte_order`` /
   ``word_order`` -> ``swap``; ``bit`` / ``bits`` -> ``mask``; ``enum`` -> ``map``.
-* ``sentinels`` -> ``invalid_values``.
+* ``sentinels`` -> ``invalid_values``, their labels in a comment.
 * ``scale_factor`` -> an ``internal`` value and exponent register plus a
-  ``template:`` sensor that multiplies them.
+  ``template:`` sensor that multiplies them; writable, a ``number`` that
+  writes the inverse.
+* a write-only bit field of a register -> no entity; it is written into the
+  file as a comment under a warning (enabled, it would write the register's
+  other bits as 0).
 * ``role`` ``firmware`` / ``serial`` -> ``device.sw_version`` / ``serial_number``.
 * ``read_alone`` / ``read_group`` -> ``device.split_before``.
 * ``group`` -> an entity group, so a large map does not flood Home Assistant.
@@ -39,6 +43,7 @@ import re
 from collections import Counter
 from typing import Any
 
+from .augment import COMMENTS, DISABLED
 from .base import (
     CatalogEntry,
     Conversion,
@@ -167,8 +172,17 @@ _HUMIDITY_UNITS = frozenset({"%RH", "% RH", "%rH"})
 
 _BLIND_BITS = (
     "is a write-only bit field of a register: the other bits cannot be read to keep "
-    "them, and writing them as 0 could change other settings (the map could describe "
-    "the whole register with 'parts')"
+    "them, and writing them as 0 could change other settings, so it is left in the "
+    "file as a comment under a warning"
+)
+# Above each such entity in the file. It has to leave no doubt.
+_BLIND_WARNING = (
+    'DANGER - DISABLED ON PURPOSE. "{name}" is {bits} of a register that can only be '
+    "written and never read. Once enabled, every write sends the whole register: this "
+    "field as chosen and ALL OTHER BITS AS 0. That overwrites the other settings held in "
+    "the same register, and what they were before cannot be read back or restored. Remove "
+    'the "# " in front of the lines below only if you know what every bit of this '
+    "register does and accept that."
 )
 
 
@@ -183,6 +197,17 @@ _WRITE_ONLY = "can only be written, in an area that cannot be written"
 
 class _Skip(Exception):
     """This register cannot be represented; leave it out with this reason."""
+
+
+class _Blind(_Skip):
+    """A write-only bit field: left out, and kept in the file as a comment.
+    ``entity`` is what writes it, the whole register at once."""
+
+    def __init__(self, entity: dict[str, Any], bit: int, width: int) -> None:
+        super().__init__(_BLIND_BITS)
+        self.entity = entity
+        self.bit = bit
+        self.width = width
 
 
 # --- small helpers -------------------------------------------------------------
@@ -250,6 +275,8 @@ class _Converter:
         self.sentinels = self._sentinels(doc.get("sentinels"))
 
         self.tables: dict[str, dict[str, dict[str, Any]]] = {t: {} for t in TABLES}
+        # Entities that go into the file as comments, each under a warning.
+        self.disabled: dict[str, dict[str, dict[str, Any]]] = {}
         self.templates: dict[str, dict[str, Any]] = {}
         self.keys: set[str] = set()
         self.names: set[str] = set()
@@ -321,8 +348,9 @@ class _Converter:
         self.names.add(candidate.lower())
         return candidate
 
-    def _sentinels(self, raw: Any) -> dict[str, set[int]]:
-        out: dict[str, set[int]] = {}
+    def _sentinels(self, raw: Any) -> dict[str, dict[int, str]]:
+        """Per type, the reserved raw values and what the map calls them."""
+        out: dict[str, dict[int, str]] = {}
         if not isinstance(raw, dict):
             return out
         for type_name, table in raw.items():
@@ -330,8 +358,8 @@ class _Converter:
             if spec is None or spec[1] is None or not isinstance(table, dict):
                 continue
             bits, signed = spec
-            values: set[int] = set()
-            for key in table:
+            values: dict[int, str] = {}
+            for key, label in table.items():
                 value = parse_int(key)
                 if value is None:
                     continue
@@ -340,7 +368,7 @@ class _Converter:
                     value -= 1 << bits
                 lo, hi = (-(1 << (bits - 1)), (1 << (bits - 1)) - 1) if signed else (0, (1 << bits) - 1)
                 if lo <= value <= hi:
-                    values.add(value)
+                    values.setdefault(value, (_text(label) if isinstance(label, str) else None) or "")
             if values:
                 out[type_name] = values
         return out
@@ -359,6 +387,34 @@ class _Converter:
             except _Skip as skip:
                 self.skipped += 1
                 self.note(str(skip), name, skipped=True)
+                if isinstance(skip, _Blind):
+                    self._disable(reg, name, skip)
+
+    def _disable(self, reg: dict[str, Any], name: str, blind: _Blind) -> None:
+        """Keep a write-only bit field in the file as a comment: the user can
+        turn it on, and is told what that does."""
+        entity = blind.entity
+        bits = (
+            f"bit {blind.bit}" if blind.width == 1
+            else f"bits {blind.bit}-{blind.bit + blind.width - 1}"
+        )
+        entity["_warning"] = _BLIND_WARNING.format(name=one_line(name), bits=bits)
+        key = self.new_key(name)
+        entity["ha"]["name"] = self.unique_name(name, reg)
+        self.disabled.setdefault(reg["area"], {})[key] = entity
+
+    @staticmethod
+    def _whole_register_switch(entity: dict[str, Any], bit: int) -> dict[str, Any]:
+        """A switch that writes one bit of a register that cannot be read: on
+        is that bit alone, off is 0."""
+        entity.pop("mask", None)
+        entity["on_value"] = 1 << bit
+        entity["static_value"] = False
+        entity[COMMENTS] = {
+            "on_value": f"bit {bit} alone: every other bit of the register is written as 0"
+        }
+        entity["ha"] = {"platform": "switch", "entity_category": "config"}
+        return entity
 
     def register(self, reg: dict[str, Any], name: str) -> None:
         if not _text(reg.get("name")):
@@ -529,7 +585,7 @@ class _Converter:
                 raise _Skip(_WRITE_ONLY)
             if bit is not None:
                 # Setting one bit needs the other bits, which cannot be read here.
-                raise _Skip(_BLIND_BITS)
+                raise _Blind(self._whole_register_switch(entity, bit), bit, 1)
             entity["static_value"] = False
         elif access == "RW" and area != "holding":
             self.note(_READ_ONLY_AREA, name)
@@ -612,9 +668,14 @@ class _Converter:
         self, entity: dict[str, Any], type_name: str, table: dict[int, str] | None
     ) -> None:
         """Sentinel values of the type; an enum label for the same value wins."""
-        values = self.sentinels.get(type_name, set()) - set(table or ())
+        labels = self.sentinels.get(type_name, {})
+        values = sorted(set(labels) - set(table or ()))
         if values and "mask" not in entity:
-            entity["invalid_values"] = sorted(values)
+            entity["invalid_values"] = values
+            # A value that is filtered shows as unknown; say here what it stood for.
+            named = [f"{value} = {labels[value]}" for value in values if labels[value]]
+            if named:
+                entity[COMMENTS] = {"invalid_values": ", ".join(named)}
 
     def _enum(self, reg: dict[str, Any], name: str, signed: bool | None) -> dict[int, str] | None:
         enum = reg.get("enum")
@@ -741,7 +802,8 @@ class _Converter:
         # Writable from here on.
         if "mask" in entity:
             if access == "W":
-                raise _Skip(_BLIND_BITS)
+                assert width is not None
+                raise self._blind_field(reg, entity, type_name, width, table, scale, offset)
             if _TYPES[type_name][0] != 16:
                 self.note("is a writable bit field wider than one register: read-only", name)
                 entity["ha"] = self._sensor_ha(reg, scale, bool(table))
@@ -759,6 +821,44 @@ class _Converter:
             entity["static_value"] = min(max(0, low), high)
         entity["ha"] = ha
         return entity, "number"
+
+    def _blind_field(
+        self, reg: dict[str, Any], entity: dict[str, Any], type_name: str, width: int,
+        table: dict[int, str] | None, scale: float, offset: float,
+    ) -> _Skip:
+        """A write-only bit field as an entity that writes the whole register,
+        the field at its place and 0 around it."""
+        if _TYPES[type_name][0] != 16:
+            return _Skip("is a write-only bit field wider than one register")
+        mask = entity.pop("mask")
+        shift = (mask & -mask).bit_length() - 1
+        where = f"the field shifted to bits {shift}-{shift + width - 1}, 0 in every other bit"
+        if table:
+            codes = {code << shift: label for code, label in table.items() if 0 <= code < 1 << width}
+            if not codes:
+                return _Skip("is a write-only bit field with a table that does not fit it")
+            entity["map"] = codes
+            entity["static_value"] = next(iter(codes.values()))
+            entity[COMMENTS] = {"static_value": f"what is written is {where}"}
+            entity["ha"] = {"platform": "select", "entity_category": "config"}
+            return _Blind(entity, shift, width)
+        if width == 1:
+            for key in ("multiplier", "offset"):
+                entity.pop(key, None)
+            return _Blind(self._whole_register_switch(entity, shift), shift, 1)
+        low, high, _declared = self._limits(reg, type_name, width, scale, offset)
+        entity["multiplier"] = _tidy(scale / (1 << shift))
+        entity[COMMENTS] = {"multiplier": f"what is written is {where}"}
+        entity["static_value"] = min(max(0, low), high)
+        ha: dict[str, Any] = {
+            "platform": "number", "entity_category": "config",
+            "min": low, "max": high, "step": _tidy(abs(scale)), "mode": "box",
+        }
+        raw_unit = _text(reg.get("unit"))
+        if raw_unit and raw_unit not in _NO_UNIT:
+            ha["unit_of_measurement"] = _UNIT_ALIASES.get(raw_unit, raw_unit)
+        entity["ha"] = ha
+        return _Blind(entity, shift, width)
 
     # -- scale factors --
 
@@ -786,14 +886,20 @@ class _Converter:
         self, reg: dict[str, Any], name: str, area: str, address: int, access: str, type_name: str
     ) -> None:
         """value = raw * 10^exponent * scale + offset, as a template over two
-        internal registers. The exponent register may come later in the file, so
-        the template is finished in :meth:`finish`."""
+        internal registers: a sensor, or a number that applies the inverse when
+        it is written. The exponent register may come later in the file, so the
+        templates are finished in :meth:`finish`."""
         if access == "W":
             raise _Skip("is write-only with a scale factor register")
-        if access == "RW":
-            self.note("is writable with a scale factor register: read-only", name)
         signed = _TYPES[type_name][1]
-        entity, _width = self._shape(reg, address, type_name)
+        entity, width = self._shape(reg, address, type_name)
+        writable = access == "RW" and area == "holding"
+        if access == "RW" and not writable:
+            self.note(_READ_ONLY_AREA, name)
+        elif writable and width is not None:
+            # The inverse would have to be merged into the register's other bits.
+            self.note("is a writable bit field with a scale factor register: read-only", name)
+            writable = False
         entity["internal"] = True
         if signed is not None:
             self._invalid_values(entity, type_name, None)
@@ -802,7 +908,10 @@ class _Converter:
         raw_key = self.new_key(name, "_raw")
         key = self.new_key(name)
         self.tables[area][raw_key] = entity
-        ha = self._sensor_ha(reg, 1, False)
+        if writable:
+            ha = self._scaled_number_ha(reg, name, type_name, scale, offset)
+        else:
+            ha = self._sensor_ha(reg, 1, False)
         ha["name"] = self.unique_name(name, reg)
         template = {
             "_pending": (raw_key, reg["scale_factor"], _tidy(scale), _tidy(offset), name, reg),
@@ -810,7 +919,38 @@ class _Converter:
         }
         self._add_visible(reg, template)
         self.templates[key] = template
-        self.platforms["sensor"] += 1
+        self.platforms[ha["platform"]] += 1
+
+    def _scaled_number_ha(
+        self, reg: dict[str, Any], name: str, type_name: str, scale: float, offset: float
+    ) -> dict[str, Any]:
+        """The Home Assistant block of a writable number whose scale is a
+        register. The exponent is not known here, so a limit the map does not
+        give is what the type can hold at an exponent of 3, and any step down to
+        a thousandth of the scale can be entered."""
+        integer = _TYPES[type_name][1] is not None
+        low, high, declared = self._limits(
+            reg, type_name, None, scale * 1000 if integer else scale, offset
+        )
+        if not declared:
+            self.note(
+                "is writable with a scale factor register and without both limits in the "
+                "map: the range is the widest its data type can hold, so check the "
+                "device's manual before writing",
+                name,
+            )
+        ha: dict[str, Any] = {
+            "platform": "number",
+            "entity_category": "config",
+            "min": low,
+            "max": high,
+            "step": _tidy(abs(scale) * 0.001),
+            "mode": "box",
+        }
+        raw_unit = _text(reg.get("unit"))
+        if raw_unit and raw_unit not in _NO_UNIT:
+            ha["unit_of_measurement"] = _UNIT_ALIASES.get(raw_unit, raw_unit)
+        return ha
 
     # -- the whole file --
 
@@ -818,7 +958,7 @@ class _Converter:
         """Take back a sensor whose scale factor register cannot be used."""
         template = self.templates.pop(key)
         self.visible.remove(template)
-        self.platforms["sensor"] -= 1
+        self.platforms[template["ha"]["platform"]] -= 1
         for entities_of_table in self.tables.values():
             entities_of_table.pop(raw_key, None)
         self.skipped += 1
@@ -831,8 +971,9 @@ class _Converter:
         )
 
     def _finish_scaled(self) -> None:
-        """Give every sensor with a scale factor register its template, now
-        that all registers are known."""
+        """Give every value with a scale factor register its template, now
+        that all registers are known: how it is read, and for a number how it is
+        written (raw = (value - offset) / (scale * 10^exponent))."""
         for key in list(self.templates):
             template = self.templates[key]
             raw_key, exponent_name, scale, offset, name, reg = template.pop("_pending")
@@ -850,6 +991,19 @@ class _Converter:
                 f"{{{{ ({value}) | round(6) if {raw_key} is number and {exponent_key} is number "
                 f"and {exponent_key} | abs <= {_MAX_EXPONENT} else none }}}}"
             )
+            if template["ha"]["platform"] != "number":
+                continue
+            inverse = "value" if offset == 0 else f"(value - {offset})"
+            inverse += f" / (10 ** {exponent_key}" + ("" if scale == 1 else f" * {scale}") + ")"
+            if _TYPES[reg["type"]][1] is not None:
+                inverse = f"({inverse}) | round | int"
+            template["set_value"] = {
+                "entity": raw_key,
+                "value": (
+                    f"{{{{ {inverse} if {exponent_key} is number "
+                    f"and {exponent_key} | abs <= {_MAX_EXPONENT} else none }}}}"
+                ),
+            }
 
     def _device(self, vendor: str, model: str) -> dict[str, Any]:
         """The ``device:`` block."""
@@ -888,6 +1042,8 @@ class _Converter:
                 data[table] = self.tables[table]
         if self.templates:
             data["template"] = self.templates
+        if self.disabled:
+            data[DISABLED] = self.disabled
 
         status = _text(doc.get("x_status"))
         revision = parse_int(doc.get("revision"))

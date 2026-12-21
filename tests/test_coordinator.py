@@ -1318,6 +1318,42 @@ async def test_write_time_template_sources_stay_polled(hass, monkeypatch):
     assert {50, 60, 70} <= read_addrs
 
 
+async def test_a_register_an_action_template_reads_stays_polled(hass, monkeypatch):
+    client = FakeClient({60: 2, 61: 3, 70: 3})
+    device = make_device(
+        EntityDef(key="exponent", platform="internal", address=60),
+        EntityDef(key="other", platform="internal", address=61),
+        EntityDef(key="unused", platform="internal", address=62),
+        EntityDef(key="target", platform="internal", address=70),
+        templates=(
+            TemplateDef(
+                key="setpoint",
+                platform="number",
+                config={
+                    "state": "{{ 1 }}",
+                    "set_value": WriteTarget(entity="target", template="{{ value / exponent }}"),
+                },
+            ),
+            TemplateDef(
+                key="second",
+                platform="number",
+                config={
+                    "state": "{{ 1 }}",
+                    "set_value": SwitchTarget(
+                        selector="{{ 1 }}",
+                        cases={"1": WriteTarget(entity="target", template="{{ value + other }}")},
+                    ),
+                },
+            ),
+        ),
+    )
+    coordinator = await make_coordinator(hass, device, client, monkeypatch, FakeTime())
+    await coordinator.async_refresh()
+    read_addrs = {a for span in client.reads for a in range(span.start, span.end)}
+    assert {60, 61} <= read_addrs
+    assert 62 not in read_addrs
+
+
 async def test_unchanged_data_skips_listener_updates(hass, monkeypatch):
     client = FakeClient({0: 5})
     device = make_device(sensor("a", 0))

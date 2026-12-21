@@ -6,10 +6,13 @@ from pathlib import Path
 import pytest
 import yaml
 from homeassistant.components.sensor import DEVICE_CLASS_UNITS, SensorDeviceClass
+from homeassistant.exceptions import ServiceValidationError
 
 from custom_components.modbus_connect import codec
+from custom_components.modbus_connect.entity import on_off_payload
 from custom_components.modbus_connect.importers import augment, base, mbmap
 from custom_components.modbus_connect.loader import _UniqueKeyLoader
+from custom_components.modbus_connect.number import ModbusConnectTemplateNumber
 from custom_components.modbus_connect.schema import parse_device
 from custom_components.modbus_connect.sensor import ModbusConnectTemplateSensor
 
@@ -245,6 +248,9 @@ def test_bool_bits_of_a_register():
     assert entity_of(conversion, "odd")["ha"]["platform"] == "binary_sensor"
     assert conversion.skipped == 3
     assert codec.decode(defn_of(device, "alarm"), [0b1000]) == 1
+    # the write-only bit is not an entity; it is in the file as a comment
+    assert [d.key for d in device.entities if d.key == "blind_bit"] == []
+    assert list(conversion.data["_disabled"]["holding"]) == ["blind_bit"]
 
 
 def test_strings():
@@ -454,10 +460,13 @@ SUNSPEC = [
 
 def test_scale_factor_becomes_a_template_over_two_internal_registers():
     conversion, _ = convert(SUNSPEC, sentinels={"int16": {"0x8000": "Unimplemented"}})
+    named = {"invalid_values": "-32768 = Unimplemented"}
     assert entity_of(conversion, "ac_power_raw") == {
-        "address": 40083, "type": "int16", "invalid_values": [-32768], "internal": True}
+        "address": 40083, "type": "int16", "invalid_values": [-32768], "internal": True,
+        "_comments": named}
     assert entity_of(conversion, "w_sf") == {
-        "address": 40084, "internal": True, "type": "int16", "invalid_values": [-32768]}
+        "address": 40084, "internal": True, "type": "int16", "invalid_values": [-32768],
+        "_comments": named}
     template = conversion.data["template"]
     assert template["ac_power"]["ha"] == {
         "platform": "sensor", "unit_of_measurement": "W", "device_class": "power",
@@ -465,7 +474,70 @@ def test_scale_factor_becomes_a_template_over_two_internal_registers():
     assert "ac_power_raw * 10 ** w_sf" in template["ac_power"]["state"]
     assert "energy_raw * 10 ** wh_sf * 0.5 + 2" in template["energy"]["state"]
     assert conversion.entities == 2  # the exponent registers are read, not shown
-    assert any("scale factor register: read-only" in note for note in conversion.notes)
+    # the writable one is a number that applies the inverse when it is written
+    assert template["energy"]["ha"] == {
+        "platform": "number", "entity_category": "config", "min": 2, "max": 2147483647502,
+        "step": 0.0005, "mode": "box", "unit_of_measurement": "Wh", "name": "Energy"}
+    assert template["energy"]["set_value"] == {
+        "entity": "energy_raw",
+        "value": "{{ ((value - 2) / (10 ** wh_sf * 0.5)) | round | int "
+                 "if wh_sf is number and wh_sf | abs <= 12 else none }}",
+    }
+    assert "set_value" not in template["ac_power"]
+    assert conversion.platforms == {"number": 1, "sensor": 1}
+    assert any(
+        "writable with a scale factor register and without both limits" in note
+        for note in conversion.notes
+    )
+
+
+async def test_a_writable_scale_factor_value_writes_the_inverse(hass, monkeypatch):
+    _, device = convert(SUNSPEC)
+    client = FakeClient({40085: 0, 40086: 10, 40087: 1})
+    clock = FakeTime()
+    coordinator = await make_coordinator(hass, device, client, monkeypatch, clock)
+    await coordinator.async_refresh()
+    number = ModbusConnectTemplateNumber(
+        coordinator, next(t for t in device.templates if t.key == "energy"))
+    number.hass = hass
+    assert number.native_value == pytest.approx(52)  # 10 * 10^1 * 0.5 + 2
+    await number.async_set_native_value(152)
+    assert client.written[-1] == (40085, [0, 30])  # (152 - 2) / (10^1 * 0.5)
+
+    client.values[("holding", 40087)] = 13  # not an exponent anyone uses
+    clock.now += 3600
+    await coordinator.async_refresh()
+    written = len(client.written)
+    with pytest.raises(ServiceValidationError):
+        await number.async_set_native_value(152)
+    assert len(client.written) == written
+
+
+def test_writable_scale_factor_values_that_stay_read_only_and_limits():
+    conversion, _ = convert(
+        [
+            {"name": "Field", "area": "holding", "address": 0, "type": "uint16", "bit": 0,
+             "bits": 4, "access": "RW", "scale_factor": "SF"},
+            {"name": "Measured", "area": "input", "address": 0, "type": "int16", "access": "RW",
+             "scale_factor": "SF"},
+            {"name": "Limit", "area": "holding", "address": 1, "type": "int16", "access": "RW",
+             "scale_factor": "SF", "write_min": 0, "write_max": 100, "unit": "%"},
+            {"name": "Real", "area": "holding", "address": 2, "type": "float32", "access": "RW",
+             "scale_factor": "SF"},
+            {"name": "SF", "area": "holding", "address": 4, "type": "int16"},
+        ]
+    )
+    template = conversion.data["template"]
+    assert template["field"]["ha"]["platform"] == "sensor"
+    assert template["measured"]["ha"]["platform"] == "sensor"
+    assert any("writable bit field with a scale factor register: read-only" in n
+               for n in conversion.notes)
+    assert any("lies in a read-only area" in n for n in conversion.notes)
+    assert template["limit"]["ha"] == {
+        "platform": "number", "entity_category": "config", "min": 0, "max": 100,
+        "step": 0.001, "mode": "box", "unit_of_measurement": "%", "name": "Limit"}
+    # a float register is not rounded to a whole number
+    assert template["real"]["set_value"]["value"].startswith("{{ value / (10 ** sf) if ")
 
 
 async def test_scale_factor_template_at_runtime(hass, monkeypatch):
@@ -930,3 +1002,137 @@ def test_a_map_without_documents_or_notes_has_no_such_header_part():
     text = render(conversion)
     assert "Documents the source" not in text
     assert "Notes of the source" not in text
+
+
+# --- comments: sentinel labels, write-only bit fields -----------------------
+
+
+def test_sentinel_labels_are_a_comment_above_the_filtered_values():
+    conversion, _ = convert(
+        [{"name": "Temp", "area": "input", "address": 0, "type": "uint16"},
+         {"name": "Count", "area": "input", "address": 1, "type": "int16"}],
+        sentinels={"uint16": {"0xFFFF": "Unimplemented\nholding:", "0xFFFE": "Over range"},
+                   "int16": {"0x7FFF": 5}},
+    )
+    text = render(conversion)
+    assert (
+        "    # 65534 = Over range, 65535 = Unimplemented holding:\n"
+        "    invalid_values: [65534, 65535]\n"
+    ) in text  # text of a map stays on the comment line
+    assert "    address: 1\n    type: int16\n    invalid_values: [32767]\n" in text  # no label
+
+
+BLIND = [
+    {"name": "Temp", "area": "holding", "address": 1, "type": "uint16"},
+    {"name": "Reset alarm", "area": "holding", "address": 10, "type": "bool", "bit": 3,
+     "access": "W", "byte_order": "little"},
+    {"name": "Run command", "area": "holding", "address": 20, "type": "uint16", "access": "W",
+     "bit": 4, "bits": 2, "enum": {"0": "Stop", "1": "Run", "9": "does not fit"}},
+    {"name": "Level", "area": "holding", "address": 21, "type": "uint16", "access": "W",
+     "bit": 8, "bits": 4, "scale": 0.5, "unit": "%"},
+    {"name": "Single", "area": "holding", "address": 22, "type": "uint16", "access": "W",
+     "bit": 0},
+    {"name": "Wide", "area": "holding", "address": 30, "type": "uint32", "access": "W",
+     "bit": 0, "bits": 4},
+    {"name": "No codes", "area": "holding", "address": 32, "type": "uint16", "access": "W",
+     "bit": 0, "bits": 2, "enum": {"7": "does not fit"}},
+]
+
+
+def _uncommented(text):
+    """The file with every disabled entity turned on, as a user would do it."""
+    header, body = text.split("\ndevice:\n")
+    return f"{header}\ndevice:\n" + "\n".join(
+        line[2:] if line.startswith("#   ") else line for line in body.split("\n")
+    )
+
+
+def test_write_only_bit_fields_are_comments_under_a_warning():
+    conversion, device = convert(BLIND)
+    assert [d.key for d in device.entities] == ["temp"]
+    assert conversion.entities == 1
+    assert conversion.skipped == 6
+    assert any("left in the file as a comment under a warning" in n for n in conversion.notes)
+    assert any("wider than one register" in n for n in conversion.notes)
+    assert any("a table that does not fit it" in n for n in conversion.notes)
+    assert list(conversion.data["_disabled"]["holding"]) == [
+        "reset_alarm", "run_command", "level", "single"]
+
+    text = render(conversion)
+    body = text.split("\nholding:\n")[1]
+    assert body.count("## DANGER - DISABLED ON PURPOSE.") == 4  # one above each of them
+    assert '  ## DANGER - DISABLED ON PURPOSE. "Reset alarm" is bit 3 of a register that can' in body
+    assert '"Run command" is bits 4-5 of a register' in body
+    assert "ALL OTHER BITS AS 0" in body
+    assert "cannot be read back or restored" in body
+    assert (
+        "#   reset_alarm:\n"
+        "#     address: 10\n"
+        "#     swap: byte\n"
+        "#     # bit 3 alone: every other bit of the register is written as 0\n"
+        "#     on_value: 8\n"
+        "#     static_value: false\n"
+        "#     ha:\n"
+        "#       platform: switch\n"
+        "#       name: Reset alarm\n"
+        "#       entity_category: config\n"
+    ) in body
+    # nothing of a disabled entity is live YAML
+    after = body.split("  ## DANGER", 1)[1].split("\n")[1:]
+    assert all(line.startswith(("#", "  ##")) or not line for line in after)
+
+
+def test_an_enabled_write_only_bit_field_writes_the_whole_register():
+    conversion, _ = convert(BLIND)
+    text = _uncommented(render(conversion))
+    device = parse_device(yaml.load(text, Loader=_UniqueKeyLoader), "enabled.yaml")
+    assert [d.key for d in device.entities] == ["temp", "reset_alarm", "run_command", "level",
+                                                "single"]
+    # exactly what the warning says: the field at its place, 0 everywhere else
+    def switched(key, on):
+        defn = defn_of(device, key)
+        return codec.encode(defn, on_off_payload(defn, on))
+
+    assert switched("reset_alarm", True) == [0x0800]  # bit 3, bytes swapped
+    assert switched("reset_alarm", False) == [0]
+    assert codec.encode(defn_of(device, "run_command"), "Run") == [0x0010]
+    assert codec.encode(defn_of(device, "level"), 7.5) == [0x0F00]
+    assert switched("single", True) == [1]
+    assert defn_of(device, "level").ha["native_max_value"] == 7.5
+
+
+def test_a_table_with_only_disabled_entities_keeps_its_header():
+    conversion, _ = convert([
+        {"name": "Temp", "area": "input", "address": 1, "type": "uint16"},
+        {"name": "Reset", "area": "holding", "address": 10, "type": "bool", "bit": 0,
+         "access": "W"},
+    ])
+    text = render(conversion)
+    assert "\nholding:\n\n  ## DANGER" in text  # so that enabling it gives valid YAML
+    enabled = parse_device(yaml.load(_uncommented(text), Loader=_UniqueKeyLoader), "e.yaml")
+    assert [d.key for d in enabled.entities] == ["reset", "temp"]
+
+
+def test_a_name_from_the_map_cannot_leave_the_warning():
+    conversion, _ = convert([
+        {"name": "A", "area": "holding", "address": 1, "type": "uint16"},
+        {"name": "Evil\nholding:\n  x: {address: 1}", "area": "holding", "address": 10,
+         "type": "bool", "bit": 0, "access": "W"},
+    ])
+    text = render(conversion)
+    assert '"Evil holding: x: {address: 1}" is bit 0' in text.replace("\n  ## ", " ")
+    assert text.count("\nholding:\n") == 1
+
+
+def test_the_saved_file_says_what_it_was_made_from():
+    conversion, _ = convert(
+        [{"name": "A", "area": "holding", "address": 0, "type": "uint16"}], revision=4)
+    conversion.checksum = "ab" * 32
+    text = render(conversion)
+    assert (
+        "device:\n  manufacturer: Example Corp\n  model: EM-100\n  source:\n"
+        "    importer: mbmap\n    file: maps/example/em-100.mbmap.json\n    revision: 4\n"
+        f"    checksum: {'ab' * 32}\n  untested: true\n"
+    ) in text
+    conversion.checksum = conversion.revision = None
+    assert "    file: maps/example/em-100.mbmap.json\n  untested: true\n" in render(conversion)

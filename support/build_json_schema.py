@@ -185,6 +185,12 @@ def _action(kind: str) -> dict[str, Any]:
     if kind == "fixed":
         props["value"] = {"type": ["number", "boolean"]}
         required.append("value")
+    if kind == "value":
+        props["value"] = {
+            "type": "string",
+            "pattern": "\\{\\{",
+            "description": "A template that computes what is written; `value` is the UI value.",
+        }
     if kind == "mapped":
         props["map"] = {"type": "object", "minProperties": 1}
     single = {
@@ -327,6 +333,17 @@ def _device_block() -> dict[str, Any]:
             "manufacturer": STRING,
             "model": STRING,
             "untested": {"type": "boolean"},
+            "source": {
+                "type": "object",
+                "additionalProperties": False,
+                "description": "What an import was made from. Written by the importer.",
+                "properties": {
+                    "importer": STRING,
+                    "file": STRING,
+                    "revision": {"type": "integer"},
+                    "checksum": STRING,
+                },
+            },
             "max_register_read": {"type": "integer", "minimum": 1, "maximum": 2000},
             "max_read_gap": {"type": "integer", "minimum": 0, "maximum": 1000},
             "bad_addresses": _address_hints(),

@@ -72,6 +72,8 @@ class Conversion:
     problems: list[Problem] = field(default_factory=list)
     status: str | None = None
     revision: int | None = None
+    # The checksum the source's list gives for the file, when it has one.
+    checksum: str | None = None
     description: str | None = None
     # What the source says about itself, for the header of the saved file: the
     # documents it was made from, one line each, and its author's notes.
@@ -227,6 +229,19 @@ def to_device_file(
     filename = f"{found}.yaml" if found else conversion.filename
     data = with_default_groups(conversion, groups) if groups else conversion.data
     ir = augment.intermediate_from_device_file(copy.deepcopy(data), source=importer.tag)
+    # What the file was made from, for a later import to compare itself with.
+    origin: dict[str, Any] = {"importer": importer.key, "file": source}
+    if conversion.revision:
+        origin["revision"] = conversion.revision
+    if conversion.checksum:
+        origin["checksum"] = conversion.checksum
+    device: dict[str, Any] = {}
+    for key, value in ir["device"].items():
+        if key != "source":
+            device[key] = value
+        if key == "model":
+            device["source"] = origin
+    ir["device"] = device
 
     def compose(built: augment.Built) -> str:
         where = location(filename) if location else None

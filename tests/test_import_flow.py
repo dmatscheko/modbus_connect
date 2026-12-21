@@ -32,7 +32,7 @@ from custom_components.modbus_connect.const import (
 )
 from custom_components.modbus_connect.importers import modbus_local_gateway as mlg
 from custom_components.modbus_connect.importers.library import INDEX_URL, MLG_TREE_URL
-from custom_components.modbus_connect.loader import async_load_device
+from custom_components.modbus_connect.loader import async_load_device, device_source
 
 from .test_config_flow import CONNECTION, form_defaults, patch_probe, patch_setup, pick
 
@@ -601,3 +601,79 @@ async def test_build_from_the_users_own_sources(hass: HomeAssistant) -> None:
     # the shared translations were applied to the user's own strings as well
     hass.config.language = "de"
     assert (await async_load_device(hass, "my-device.yaml")).model == "Sommer"
+    # built again, the file is there: a sources folder of one's own has no versions
+    result = await start(hass, choice=LOCAL_CHOICE)
+    result = await step(hass, result, {CONF_IMPORT_SLUG: "my-device"})
+    assert result["step_id"] == "import_exists"
+    assert result["description_placeholders"]["version"] == ""
+
+
+# --- the version an existing file was made from -----------------------------
+
+
+async def _exists_note(hass: HomeAssistant, source: str | None) -> str:
+    directory = Path(hass.config.config_dir) / DOMAIN
+    directory.mkdir(parents=True, exist_ok=True)
+    block = f"  source: {source}\n" if source else ""
+    (directory / "mbmap-acme-x-1.yaml").write_text(
+        f"device:\n  manufacturer: Mine\n  model: Edited\n{block}"
+        "holding:\n  t: {address: 0, ha: {platform: sensor, name: T}}\n",
+        encoding="utf-8",
+    )
+    result = await start(hass)
+    result = await step(hass, result, {CONF_IMPORT_VENDOR: "Acme"})
+    result = await step(hass, result, {CONF_IMPORT_FILE: SMALL_PATH})
+    assert result["step_id"] == "import_exists"
+    return result["description_placeholders"]["version"]
+
+
+SMALL_SUM = hashlib.sha256(body(SMALL_MAP)).hexdigest()
+
+
+async def test_an_imported_file_says_what_it_was_made_from(hass: HomeAssistant, library) -> None:
+    result = await start(hass)
+    result = await step(hass, result, {CONF_IMPORT_VENDOR: "Acme"})
+    result = await step(hass, result, {CONF_IMPORT_FILE: SMALL_PATH})
+    await step(hass, result, {})
+    path = Path(hass.config.config_dir) / DOMAIN / "mbmap-acme-x-1.yaml"
+    assert device_source(path) == {
+        "importer": "mbmap", "file": SMALL_PATH, "revision": 3, "checksum": SMALL_SUM}
+    # and importing it again finds the same version
+    result = await start(hass)
+    result = await step(hass, result, {CONF_IMPORT_VENDOR: "Acme"})
+    result = await step(hass, result, {CONF_IMPORT_FILE: SMALL_PATH})
+    assert result["description_placeholders"]["version"] == (
+        "\n\nYour file was made from the version the source offers now (revision 3).")
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        (f"{{checksum: {SMALL_SUM}}}", "made from the version the source offers now (revision 3)."),
+        ("{revision: 3}", "made from the version the source offers now (revision 3)."),
+        (f"{{revision: 2, checksum: '{'0' * 64}'}}",
+         "your file is from revision 2, the source now offers revision 3."),
+        ("{revision: 2}", "your file is from revision 2, the source now offers revision 3."),
+        # the same revision number, and still another file
+        (f"{{revision: 3, checksum: '{'0' * 64}'}}",
+         "your file is from revision 3, the source now offers revision 3."),
+        (f"{{checksum: '{'0' * 64}'}}",
+         "your file is from another version, the source now offers revision 3."),
+        (None, "does not say which version of the source it was made from"),
+        ("{importer: mbmap, revision: true, checksum: 5}", "does not say which version"),
+        ("nonsense", "does not say which version"),
+    ],
+)
+async def test_an_existing_file_is_compared_with_the_source(
+    hass: HomeAssistant, library, source, expected
+) -> None:
+    note = await _exists_note(hass, source)
+    assert note.startswith("\n\n")
+    assert expected in note
+    assert ("rename or delete your file" in note) == ("the source now offers" in note)
+
+
+async def test_the_version_note_in_german(hass: HomeAssistant, library) -> None:
+    hass.config.language = "de"
+    note = await _exists_note(hass, "{revision: 2}")
+    assert "Deine Datei stammt aus Revision 2, die Quelle bietet jetzt Revision 3 an." in note

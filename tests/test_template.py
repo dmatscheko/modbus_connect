@@ -885,3 +885,47 @@ template:
     # setting without the action still fails with the clean "no action" error
     with pytest.raises(ServiceValidationError, match="set_percentage"):
         await fan.async_set_percentage(40)
+
+
+# An action whose template computes what is written from the UI value.
+SCALED_YAML = """
+device:
+  manufacturer: Acme
+  model: Scaled
+holding:
+  limit_raw: {address: 0, internal: true}
+  limit_sf: {address: 1, type: int16, internal: true}
+template:
+  limit:
+    ha: {platform: number, name: Limit, min: 0, max: 100000}
+    state: "{{ limit_raw * 10 ** limit_sf }}"
+    set_value:
+      entity: limit_raw
+      value: "{{ (value / 10 ** limit_sf) | round | int if limit_sf is number else none }}"
+"""
+
+
+async def test_action_template_computes_the_written_value(hass, monkeypatch):
+    device = parse_device(yaml.safe_load(SCALED_YAML), "scaled.yaml")
+    client = FakeClient({0: 150, 1: 0xFFFF})  # 150 * 10^-1
+    coordinator = await make_coordinator(hass, device, client, monkeypatch, FakeTime())
+    await coordinator.async_refresh()
+    number = make_entity(hass, ModbusConnectTemplateNumber, coordinator,
+                         template_def(device, "limit"))
+    assert number.native_value == 15
+    await number.async_set_native_value(20.5)
+    assert client.written[-1] == (0, [205])
+
+
+async def test_action_template_without_a_value_writes_nothing(hass, monkeypatch):
+    device = parse_device(yaml.safe_load(SCALED_YAML), "scaled.yaml")
+    client = FakeClient({0: 150})  # the exponent register does not answer
+    client.fail_addresses = {1}
+    coordinator = await make_coordinator(hass, device, client, monkeypatch, FakeTime())
+    await coordinator.async_refresh()
+    number = make_entity(hass, ModbusConnectTemplateNumber, coordinator,
+                         template_def(device, "limit"))
+    with pytest.raises(ServiceValidationError) as err:
+        await number.async_set_native_value(20)
+    assert err.value.translation_key == "no_value"
+    assert client.written == []

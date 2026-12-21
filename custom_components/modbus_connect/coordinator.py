@@ -48,6 +48,7 @@ from .models import (
     Span,
     SwitchTarget,
     TemplateDef,
+    WriteTarget,
     display_model,
     reverse_value_map,
 )
@@ -220,7 +221,12 @@ def referenced_read_keys(
             )
     for t in device.templates:
         strings = [v for v in t.config.values() if isinstance(v, str)]
-        strings += [v.selector for v in t.config.values() if isinstance(v, SwitchTarget)]
+        for v in t.config.values():
+            if isinstance(v, SwitchTarget):
+                strings.append(v.selector)
+                strings += [case.template for case in v.cases.values() if case.template]
+            elif isinstance(v, WriteTarget) and v.template:
+                strings.append(v.template)
         if strings:
             sources.setdefault(t.key, []).extend(strings)
 

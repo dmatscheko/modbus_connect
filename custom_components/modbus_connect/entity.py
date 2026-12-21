@@ -319,8 +319,8 @@ class ModbusConnectTemplateEntity(CoordinatorEntity[ModbusConnectCoordinator]):
 
         A switch action first renders its selector to pick a case. Then: fixed
         actions write their configured value; mapped actions translate the UI
-        value through their map; plain actions write the UI value — always
-        through the target entity's codec.
+        value through their map; plain actions write the UI value, or what
+        their template makes of it — always through the target entity's codec.
         """
         target = self._tdef.config.get(name)
         if target is None:
@@ -340,6 +340,19 @@ class ModbusConnectTemplateEntity(CoordinatorEntity[ModbusConnectCoordinator]):
                     value=str(value),
                 )
             payload = target.value_map[str(value)]
+        elif target.template is not None:
+            # e.g. a value scaled by a register: a value it depends on may be
+            # missing, and then nothing is written.
+            payload = self.coordinator.render(
+                target.template, {**(self.coordinator.data or {}), "value": value}
+            )
+            if payload is None:
+                raise self._action_error(
+                    "no_value",
+                    f"{self._tdef.key}: the '{name}' template gave no value for {value!r}",
+                    action=name,
+                    value=str(value),
+                )
         else:
             payload = value
         defn = self.coordinator.entity_defs[target.entity]

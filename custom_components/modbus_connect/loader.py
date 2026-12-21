@@ -110,6 +110,18 @@ def _read_device_head(path: Path) -> str:
     return "".join(lines)
 
 
+def device_source(path: Path) -> dict[str, Any]:
+    """``device.source`` of a device file: what an import says it was made from.
+    Empty for a file without it, and for one that cannot be read."""
+    try:
+        data = yaml.load(_read_device_head(path), Loader=_UniqueKeyLoader)
+    except (yaml.YAMLError, OSError, UnicodeDecodeError):
+        return {}
+    device = data.get("device") if isinstance(data, dict) else None
+    source = device.get("source") if isinstance(device, dict) else None
+    return source if isinstance(source, dict) else {}
+
+
 def _device_label(path: Path, filename: str, language: str = "en") -> tuple[str, str, bool]:
     """``(manufacturer, model, untested)`` read from just the ``device:`` block — no entity
     parse, no schema validation (that happens on selection via async_load_device).

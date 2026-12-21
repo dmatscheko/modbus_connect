@@ -5,6 +5,8 @@ stripping, mask hex, block/inline choices), and an end-to-end round-trip through
 integration schema."""
 
 
+from pathlib import Path
+
 import pytest
 import yaml
 
@@ -378,3 +380,72 @@ def test_translation_that_makes_two_names_equal_is_left_out():
     # 'Baudrate' would read 'Baud Rate' in English, like its neighbour: not translated
     assert ir["translations"] == {"Sommer": {"de": "Sommer", "en": "Summer"}}
     parse_device(yaml.safe_load(aug.emit(ir)), "x.yaml", language="en")
+
+
+# --- comments and disabled entities -----------------------------------------
+
+
+def test_emit_a_comment_above_a_field():
+    ir = aug.intermediate({"manufacturer": "A", "model": "X"})
+    aug.add_entity(ir, "holding", "t", address=1, invalid_values=[65535],
+                   _comments={"invalid_values": "65535 = none\nholding: {}", "mask": "unused",
+                              "address": "x " * 80},
+                   ha={"platform": "sensor", "name": "T"})
+    text = aug.emit(ir)
+    assert "    # 65535 = none holding: {}\n    invalid_values: [65535]\n" in text
+    assert "unused" not in text  # the field is not there
+    lines = text.split("  t:\n")[1].split("\n")
+    assert lines[0].startswith("    # x x") and lines[1].startswith("    # x")  # wrapped
+    assert all(len(line) <= 96 for line in lines)
+    assert parse_device(yaml.safe_load(text), "t.yaml").entities[0].invalid_values == {65535}
+
+
+def test_emit_disabled_entities_as_comments_and_enable_them():
+    doc = {
+        "device": {"manufacturer": "A", "model": "X"},
+        "holding": {"t": {"address": 1, "ha": {"platform": "sensor", "name": "T"}}},
+        "_disabled": {
+            "holding": {"cmd": {"address": 2, "on_value": 4, "static_value": False,
+                                "_warning": "Careful.",
+                                "ha": {"platform": "switch", "name": "Cmd"}}},
+            "coil": {"c": {"address": 0, "ha": {"platform": "switch", "name": "C"}}},
+            "bogus": {"x": {"address": 0}},
+            "input": {},
+        },
+    }
+    ir = aug.intermediate_from_device_file(doc, source="test")
+    assert set(ir["_disabled"]) == {"holding", "coil"}
+    text = aug.emit(ir)
+    assert "\n  ## Careful.\n#   cmd:\n#     address: 2\n#     on_value: 4\n" in text
+    assert "\ncoil:\n\n  ## Disabled.\n#   c:\n" in text  # a warning even when none is given
+    assert [e.key for e in parse_device(yaml.safe_load(text), "t.yaml").entities] == ["t"]
+    on = aug.enabled(ir)
+    assert "_disabled" not in on
+    assert [e["key"] for e in on["holding"]] == ["t", "cmd"]
+    assert [e.key for e in parse_device(yaml.safe_load(aug.emit(on)), "t.yaml").entities] == [
+        "t", "cmd", "c"]
+    assert len(ir["holding"]) == 1  # the intermediate itself is as it was
+
+
+def test_a_disabled_entity_takes_a_key_and_must_load_when_enabled():
+    ir = aug.intermediate({"manufacturer": "A", "model": "X"})
+    aug.add_entity(ir, "holding", "t", address=1, ha={"platform": "sensor", "name": "T"})
+    ir["_disabled"] = {"holding": [{"key": "t", "address": 2,
+                                    "ha": {"platform": "sensor", "name": "T2"}}]}
+    with pytest.raises(ValueError, match="t"):
+        aug.emit(ir)
+    ir["_disabled"] = {"holding": [{"key": "bad", "address": 2, "mask": 4,
+                                    "ha": {"platform": "switch", "name": "Bad"}}]}
+    with pytest.raises(Exception, match="read_modify_write"):
+        aug.build(ir, None, sources=aug.Sources(bundled=Path("/nonexistent/sources")))
+
+
+def test_rules_do_not_see_disabled_entities():
+    ir = aug.intermediate({"manufacturer": "A", "model": "X"})
+    aug.add_entity(ir, "holding", "t", address=1, ha={"platform": "sensor", "name": "T"})
+    ir["_disabled"] = {"holding": [{"key": "cmd", "address": 2, "static_value": False,
+                                    "ha": {"platform": "switch", "name": "Cmd"}}]}
+    aug.apply(ir, {"ops": [{"remove": True, "where": {"platform": "switch"}},
+                           {"group": ["g"], "where": {"table": "holding"}}]})
+    assert "groups" not in ir["_disabled"]["holding"][0]
+    assert "#   cmd:" in aug.emit(ir)

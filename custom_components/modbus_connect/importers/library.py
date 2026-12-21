@@ -197,6 +197,7 @@ def _convert(hass_dir: Path, key: str, data: bytes, entry: CatalogEntry) -> Impo
     try:
         conversion = library.importer.convert(library.importer.parse(data), entry.path)
         conversion.filename = entry.filename
+        conversion.checksum = entry.sha256
         if entry.status:
             conversion.status = entry.status  # the list is what the user was shown
         return _build(hass_dir, key, conversion, entry.path, None)

@@ -10,6 +10,7 @@ from custom_components.modbus_connect.loader import (
     _load_file,
     async_list_devices,
     async_load_device,
+    device_source,
 )
 from custom_components.modbus_connect.schema import DeviceSchemaError
 
@@ -194,3 +195,18 @@ async def test_the_copy_never_overwrites_a_file_of_the_user(hass: HomeAssistant)
     with patch.object(loader, "_discover", return_value={"eastron-sdm630.yaml": loader.BUILTIN_DIR / "eastron-sdm630.yaml"}):
         assert await loader.async_keep_untested(hass, "eastron-sdm630.yaml") is None
     assert target.read_text(encoding="utf-8") == "my own heavily edited file\n"
+
+
+def test_device_source_of_a_file(tmp_path: Path) -> None:
+    path = tmp_path / "a.yaml"
+    path.write_text(
+        "# header\ndevice:\n  manufacturer: A\n  model: X\n  source:\n    importer: mbmap\n"
+        "    revision: 4\nholding:\n  x: {address: 1}\n",
+        encoding="utf-8",
+    )
+    assert device_source(path) == {"importer": "mbmap", "revision": 4}
+    for text in ("device: {manufacturer: A, model: X}\n", "device: {source: text}\n",
+                 "just notes\n", "device: [\n", ""):
+        path.write_text(text, encoding="utf-8")
+        assert device_source(path) == {}
+    assert device_source(tmp_path / "missing.yaml") == {}

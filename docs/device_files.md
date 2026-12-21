@@ -145,6 +145,7 @@ Only `manufacturer` and `model` are required.
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `manufacturer`, `model` | — | Shown on the device page and in the device picker |
+| `source` | — | What an import was made from: `importer`, `file`, `revision`, `checksum`. Written by an [import](importing_devices.md), which compares it with what the source offers when you import the same model again. A file you write yourself needs none |
 | `untested` | `false` | Set to `true` on a file nobody has verified against the hardware. Home Assistant then shows *(untested)* after the model, in the device picker and on the device page. Entry titles and entity IDs are not affected |
 | `max_register_read` | 8 | Most registers per read request; capped at the protocol limit (125 registers, 2000 coils/discrete inputs) |
 | `max_read_gap` | 8 | Bridge unused holes of up to this many registers |
@@ -684,11 +685,35 @@ be encoded for it.
 | Kind | Form | What is written |
 | --- | --- | --- |
 | fixed | `{entity: x, value: 1}` | the given value — on/off/open/close/stop. Against a `map:`ped target the value is one of its labels, e.g. `value: "On"` |
-| value-carrying | `{entity: x}` | the UI value |
+| value-carrying | `{entity: x}` | the UI value, or what a `value` template computes from it (see below) |
 | mapped | `{entity: x, map: {ui value: written value}}` | the UI value, translated through the map |
 
 Payloads are checked against the target at load time: a mapped target takes
 exactly its labels, a plain register takes numbers.
+
+**Computing the written value.** A value-carrying action may have a `value`
+template. It is rendered when the action runs, over the current values like
+every template, plus the variable `value`: what the user entered. What it
+yields is written through the target's codec. If it yields nothing (`none`),
+nothing is written and the user gets an error. Use it where the device does
+not store the value the user sees, for example a setpoint whose scale is
+another register:
+
+```yaml
+holding:
+  limit_raw: {address: 10, internal: true}
+  limit_sf: {address: 11, type: int16, internal: true}    # exponent: -1 means tenths
+template:
+  limit:
+    ha: {platform: number, name: Limit, min: 0, max: 1000, step: 0.1}
+    state: "{{ limit_raw * 10 ** limit_sf }}"
+    set_value:
+      entity: limit_raw
+      value: "{{ (value / 10 ** limit_sf) | round | int if limit_sf is number else none }}"
+```
+
+A register the template names stays polled while the entity is shown. Do not
+give an entity the key `value` if a template of this kind should read it.
 
 ### Choosing the target at write time (`by` / `cases`)
 

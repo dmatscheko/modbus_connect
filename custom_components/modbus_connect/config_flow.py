@@ -80,7 +80,7 @@ from .importers.library import (
     summary,
     user_dir,
 )
-from .loader import async_list_devices, async_load_device
+from .loader import async_list_devices, async_load_device, device_source
 from .models import DeviceDef, Span
 from .schema import DeviceSchemaError
 
@@ -194,6 +194,36 @@ _PROTOCOL_HINTS = {
         "en": "According to its device file it has a network port only (Modbus TCP).",
         "de": "Laut Gerätedatei hat es nur einen Netzwerkanschluss (Modbus TCP).",
     },
+}
+
+
+# What the step for an existing device file says about its version, compared
+# with the one the source offers now.
+_SOURCE_VERSION = {
+    "same": {
+        "en": "Your file was made from the version the source offers now{now}.",
+        "de": "Deine Datei wurde aus der Version erstellt, die die Quelle jetzt anbietet{now}.",
+    },
+    "changed": {
+        "en": "**The source has changed since your file was made:** your file is from "
+        "{saved}, the source now offers {offered}. To get the new version, rename or delete "
+        "your file and import the device again. Changes you made in your file are not "
+        "taken over.",
+        "de": "**Die Quelle hat sich geändert, seit deine Datei erstellt wurde:** Deine Datei "
+        "stammt aus {saved}, die Quelle bietet jetzt {offered} an. Für die neue Version "
+        "benenne deine Datei um oder lösche sie und importiere das Gerät noch einmal. "
+        "Änderungen, die du in deiner Datei gemacht hast, werden nicht übernommen.",
+    },
+    "unknown": {
+        "en": "Your file does not say which version of the source it was made from, so it "
+        "cannot be compared with the one offered now{now}.",
+        "de": "Deine Datei nennt nicht, aus welcher Version der Quelle sie erstellt wurde. "
+        "Sie lässt sich deshalb nicht mit der jetzt angebotenen{now} vergleichen.",
+    },
+}
+_REVISION = {
+    "en": ("revision {n}", "another version"),
+    "de": ("Revision {n}", "einer anderen Version"),
 }
 
 
@@ -873,9 +903,39 @@ class ModbusConnectConfigFlow(ConfigFlow, domain=DOMAIN):
             data_schema=vol.Schema({}),
             description_placeholders={
                 "path": str(pending.path),
+                "version": await self._source_version(pending),
                 "failed": self._failed_note,
             },
             errors=errors,
+        )
+
+    async def _source_version(self, pending: Import) -> str:
+        """Whether the user's file is from the version of the source that the
+        import offers now: by the checksum where both have one, else by the
+        revision."""
+        conversion = pending.conversion
+        if conversion is None:
+            return ""  # the user's own sources folder has no versions
+        saved = await self.hass.async_add_executor_job(device_source, pending.path)
+        language = self.hass.config.language.split("-")[0].lower()
+        revision, other = _REVISION.get(language, _REVISION["en"])
+
+        def named(number: object) -> str:
+            if isinstance(number, int) and not isinstance(number, bool):
+                return revision.format(n=number)
+            return other
+
+        old_sum, old_rev = saved.get("checksum"), saved.get("revision")
+        if isinstance(old_sum, str) and conversion.checksum:
+            state = "same" if old_sum == conversion.checksum else "changed"
+        elif isinstance(old_rev, int) and not isinstance(old_rev, bool) and conversion.revision:
+            state = "same" if old_rev == conversion.revision else "changed"
+        else:
+            state = "unknown"
+        now = f" ({named(conversion.revision)})" if conversion.revision else ""
+        texts = _SOURCE_VERSION[state]
+        return "\n\n" + texts.get(language, texts["en"]).format(
+            now=now, saved=named(saved.get("revision")), offered=named(conversion.revision)
         )
 
     async def async_step_connection_type(

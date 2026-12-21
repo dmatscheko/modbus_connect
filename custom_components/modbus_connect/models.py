@@ -265,12 +265,16 @@ class WriteTarget:
 
     Exactly one flavor per action kind: a fixed ``value`` (turn_on/open/...),
     a ``value_map`` translating the UI value (mode -> written value), or
-    neither — then the UI value itself is written (set_temperature/...).
+    neither — then the UI value itself is written (set_temperature/...), or
+    what a ``template`` computes from it.
     """
 
     entity: str  # entity key; must live in a writable table
     value: object | None = None  # fixed payload for on/off-style actions
     value_map: dict[str, object] | None = None  # e.g. hvac mode -> written value
+    # Jinja source (YAML key: value, on a value-carrying action): rendered at
+    # write time over the current values plus ``value``, the UI value.
+    template: str | None = None
 
 
 @dataclass(frozen=True)

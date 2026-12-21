@@ -2426,3 +2426,81 @@ def test_untested_flag_and_its_display():
     assert display_model("X1", True, "de-AT") == "X1 (ungetestet)"
     assert display_model("X1", True, "fr") == "X1 (untested)"
 
+
+# --- a template for the value an action writes ------------------------------
+
+
+def _number_action(action, **raw):
+    return {
+        **DEVICE,
+        "holding": {"raw": {"address": 0, "internal": True, **raw},
+                    "exp": {"address": 1, "type": "int16", "internal": True}},
+        "template": {
+            "n": {
+                "ha": {"platform": "number", "min": 0, "max": 15},
+                "state": "{{ raw * 10 ** exp }}",
+                "set_value": action,
+            }
+        },
+    }
+
+
+def test_action_value_template_parsed():
+    source = "{{ (value / 10 ** exp) | round | int }}"
+    dev = parse_device(_number_action({"entity": "raw", "value": source}), "t.yaml")
+    target = dev.templates[0].config["set_value"]
+    assert (target.entity, target.template, target.value, target.value_map) == (
+        "raw", source, None, None)
+    plain = parse_device(_number_action({"entity": "raw"}), "t.yaml")
+    assert plain.templates[0].config["set_value"].template is None
+
+
+def test_action_value_template_in_a_case_and_for_a_mapped_target():
+    dev = parse_device(
+        _number_action({"by": "{{ exp }}", "cases": {"1": {"entity": "raw", "value": "{{ value }}"}}}),
+        "t.yaml",
+    )
+    assert dev.templates[0].config["set_value"].cases["1"].template == "{{ value }}"
+    # a template may give a label, so a mapped target is allowed with one
+    mapped = _number_action({"entity": "raw", "value": "{{ 'A' if value else 'B' }}"},
+                            map={0: "A", 1: "B"})
+    assert parse_device(mapped, "t.yaml").templates[0].config["set_value"].template
+
+
+@pytest.mark.parametrize("value", [5, "five", True, ["{{ value }}"]])
+def test_action_value_that_is_not_a_template_rejected(value):
+    with pytest.raises(DeviceSchemaError, match="must be a template that computes"):
+        parse_device(_number_action({"entity": "raw", "value": value}), "t.yaml")
+
+
+# --- device.source ----------------------------------------------------------
+
+
+def test_device_source_accepted():
+    source = {"importer": "mbmap", "file": "maps/a/b.mbmap.json", "revision": 4,
+              "checksum": "ab" * 32}
+    for given in (source, {"importer": "mbmap"}, {}):
+        parse_device(
+            {"device": {"manufacturer": "A", "model": "X", "source": given},
+             "holding": {"x": {"address": 1, "ha": {"platform": "sensor"}}}},
+            "t.yaml",
+        )
+
+
+@pytest.mark.parametrize(
+    ("source", "message"),
+    [
+        ("mbmap", "device.source must be a mapping"),
+        ({"url": "x"}, "unknown device.source keys"),
+        ({"revision": "4"}, "device.source.revision must be an integer"),
+        ({"revision": True}, "device.source.revision must be an integer"),
+        ({"file": 5}, "device.source.file must be a text"),
+    ],
+)
+def test_device_source_rejected(source, message):
+    with pytest.raises(DeviceSchemaError, match=message):
+        parse_device(
+            {"device": {"manufacturer": "A", "model": "X", "source": source},
+             "holding": {"x": {"address": 1, "ha": {"platform": "sensor"}}}},
+            "t.yaml",
+        )

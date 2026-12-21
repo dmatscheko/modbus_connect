@@ -40,6 +40,7 @@ from __future__ import annotations
 import io
 import logging
 import re
+import textwrap
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -238,6 +239,15 @@ SECTION_COMMENTS = {
 # --------------------------------------------------------------------------- #
 # model helpers (used by converters and tests)
 # --------------------------------------------------------------------------- #
+# Entities that are written into the file as comments, each under a warning:
+# ``{table: [entity, ...]}`` in an intermediate, ``{table: {key: fields}}`` in a
+# device file's data. ``_warning`` of an entity is the text above it. No rule
+# of an augment.yaml sees them.
+DISABLED = "_disabled"
+# Text for the line above a field of an entity: ``{field: text}``.
+COMMENTS = "_comments"
+
+
 def intermediate(device: dict[str, Any] | None = None) -> dict[str, Any]:
     """A fresh, empty tagged intermediate."""
     ir: dict[str, Any] = {"device": dict(device or {})}
@@ -285,6 +295,14 @@ def intermediate_from_device_file(doc: dict[str, Any], source: str | None = None
             add_entity(ir, table, key, tags=tags, **fields)
     for key, fields in (doc.get("template") or {}).items():
         add_entity(ir, "template", key, **fields)
+    # Entities an importer leaves in the file as comments (see emit).
+    disabled = {
+        table: [{"key": key, **fields} for key, fields in entities.items()]
+        for table, entities in (doc.get(DISABLED) or {}).items()
+        if table in TABLES and entities
+    }
+    if disabled:
+        ir[DISABLED] = disabled
     translations = doc.get("translations")
     if isinstance(translations, dict):
         # emit writes {source: {lang: text}}; the resolver wants the list-of-units
@@ -614,10 +632,25 @@ def _emit_field(buf: io.StringIO, name: str, value: Any) -> None:
         buf.write(f"    {name}: {yaml_str(value)}\n")
 
 
+def _comment_lines(text: object, prefix: str) -> list[str]:
+    """Text as comment lines. It may come from an import: it stays on comment
+    lines whatever it holds."""
+    plain = " ".join("".join(c if c.isprintable() else " " for c in str(text)).split())
+    return [
+        f"{prefix}{line}"
+        for line in textwrap.wrap(
+            plain, width=max(40, 96 - len(prefix)), break_long_words=False, break_on_hyphens=False
+        )
+    ]
+
+
 def _emit_register_entity(buf: io.StringIO, entity: dict[str, Any]) -> None:
     buf.write(f"  {entity['key']}:\n")
+    comments = entity.get(COMMENTS) or {}
     for name in ENTITY_FIELD_ORDER:
         if not _is_empty(entity.get(name)):
+            for line in _comment_lines(comments.get(name) or "", "    # "):
+                buf.write(f"{line}\n")
             _emit_field(buf, name, entity[name])
     # any non-underscore key we do not know about — emit it too so validate() flags it
     for name, value in entity.items():
@@ -638,6 +671,27 @@ def _emit_register_entity(buf: io.StringIO, entity: dict[str, Any]) -> None:
         for k, v in _ordered_ha_items(entity["ha"]):
             if not _is_empty(v):
                 _emit_value(buf, "      ", k, v)
+
+
+def _emit_disabled_entity(buf: io.StringIO, entity: dict[str, Any]) -> None:
+    """An entity as comments under its warning: ``## `` lines say why it is
+    off, and removing the ``# `` of the lines after them turns it on."""
+    buf.write("\n")
+    for line in _comment_lines(entity.get("_warning") or "Disabled.", "  ## "):
+        buf.write(f"{line}\n")
+    body = io.StringIO()
+    _emit_register_entity(body, entity)
+    for line in body.getvalue().splitlines():
+        buf.write(f"# {line}\n")
+
+
+def enabled(ir: dict[str, Any]) -> dict[str, Any]:
+    """The intermediate with its disabled entities turned on: what the file is
+    once every such comment is removed."""
+    out = {key: value for key, value in ir.items() if key != DISABLED}
+    for table, entities in (ir.get(DISABLED) or {}).items():
+        out[table] = [*ir.get(table, []), *entities]
+    return out
 
 
 def _emit_template_entity(buf: io.StringIO, entity: dict[str, Any]) -> None:
@@ -747,16 +801,20 @@ def emit(ir: dict[str, Any], header: str | None = None) -> str:
             buf.write(f"# {line}\n" if line else "#\n")
     # Device first (the important part); each section writes its own leading blank line.
     _emit_device(buf, ir.get("device") or {})
+    disabled: dict[str, list[dict[str, Any]]] = ir.get(DISABLED) or {}
     for table in TABLES:
         # Preserve each converter's natural entity order (upstream/source/curated);
         # a converter that wants address order sorts before handing entities over.
         rows = [e for e in ir.get(table, []) if e]
-        if not rows:
+        if not rows and not disabled.get(table):
             continue
-        _check_unique_keys(table, rows)
+        # A disabled entity must be able to take its place when it is enabled.
+        _check_unique_keys(table, [*rows, *disabled.get(table, [])])
         buf.write(f"\n# {SECTION_COMMENTS[table]}\n{table}:\n")
         for entity in rows:
             _emit_register_entity(buf, entity)
+        for entity in disabled.get(table, []):
+            _emit_disabled_entity(buf, entity)
     templates = ir.get("template") or []
     if templates:
         _check_unique_keys("template", templates)
@@ -1049,6 +1107,9 @@ def build(
         _LOGGER.warning("%s: augment rule matched nothing: %s", name, rule)
     built.text = emit(ir, header(built) if callable(header) else header)
     validate(built.text, built.filename)
+    if ir.get(DISABLED):
+        # What is left as a comment must load too, should the user enable it.
+        validate(emit(enabled(ir)), built.filename)
     return built
 
 

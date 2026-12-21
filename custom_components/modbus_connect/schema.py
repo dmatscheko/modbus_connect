@@ -323,6 +323,28 @@ def _parse_device(ctx: _Ctx, data: Any, language: str) -> DeviceDef:
     )
 
 
+_SOURCE_KEYS = {"importer": str, "file": str, "revision": int, "checksum": str}
+
+
+def _check_source(ctx: _Ctx, source: Any) -> None:
+    """``device.source``: what an import was made from. The integration only
+    compares it with what a later import offers; a device needs none of it."""
+    if source is None:
+        return
+    if not isinstance(source, dict):
+        raise ctx.fail("device.source must be a mapping")
+    unknown = set(source) - set(_SOURCE_KEYS)
+    if unknown:
+        raise ctx.fail(
+            f"unknown device.source keys: {sorted(unknown, key=str)} (valid: {sorted(_SOURCE_KEYS)})"
+        )
+    for key, kind in _SOURCE_KEYS.items():
+        value = source.get(key)
+        if value is not None and (isinstance(value, bool) or not isinstance(value, kind)):
+            what = "an integer" if kind is int else "a text"
+            raise ctx.fail(f"device.source.{key} must be {what}")
+
+
 def _parse_device_block(ctx: _Ctx, device: dict[str, Any]) -> dict[str, Any]:
     """Validate the device: section; returns the device-level DeviceDef fields."""
     for required in ("manufacturer", "model"):
@@ -349,12 +371,14 @@ def _parse_device_block(ctx: _Ctx, device: dict[str, Any]) -> dict[str, Any]:
         "default_groups",
         "group_labels",
         "untested",
+        "source",
     }
     if unknown:
         raise ctx.fail(f"unknown device keys: {sorted(unknown, key=str)}")
     untested = device.get("untested", False)
     if not isinstance(untested, bool):
         raise ctx.fail("device.untested must be true or false")
+    _check_source(ctx, device.get("source"))
     scan_interval = device.get("scan_interval")
     if scan_interval is not None:
         scan_interval = _int_in_range(ctx, "device.scan_interval", scan_interval, 1, 86400)
@@ -1485,7 +1509,7 @@ def _parse_single_target(
 ) -> WriteTarget:
     if not isinstance(raw, dict) or "entity" not in raw:
         raise ctx.fail(f"'{name}' must be a mapping with an 'entity' key")
-    allowed = {"entity"} | ({"value"} if kind == "fixed" else set())
+    allowed = {"entity"} | ({"value"} if kind in ("fixed", "value") else set())
     allowed |= {"map"} if kind == "mapped" else set()
     unknown = set(raw) - allowed
     if unknown:
@@ -1502,6 +1526,15 @@ def _parse_single_target(
     _check_target_encodable(ctx, name, target, defn)
 
     value = raw.get("value")
+    template: str | None = None
+    if kind == "value" and value is not None:
+        # The UI value is not written as it is: a template computes the payload.
+        if not isinstance(value, str) or "{{" not in value:
+            raise ctx.fail(
+                f"'{name}.value' must be a template that computes what is written "
+                "from the UI value, e.g. \"{{ value * 10 }}\""
+            )
+        template, value = value, None
     if kind == "fixed":
         if value is None or not isinstance(value, (int, float, bool, str)):
             raise ctx.fail(
@@ -1533,12 +1566,12 @@ def _parse_single_target(
         }
         for map_key, payload in value_map.items():
             _check_payload(ctx, f"{name}.map[{map_key!r}]", payload, target, defn)
-    elif kind == "value" and defn.value_map is not None:
+    elif kind == "value" and defn.value_map is not None and template is None:
         raise ctx.fail(
             f"'{name}' writes the UI value (a number) to '{target}', which has a "
             "'map' and accepts only its labels"
         )
-    return WriteTarget(entity=target, value=value, value_map=value_map)
+    return WriteTarget(entity=target, value=value, value_map=value_map, template=template)
 
 
 def _check_target_encodable(ctx: _Ctx, name: str, target: str, defn: EntityDef) -> None:

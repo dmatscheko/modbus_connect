@@ -19,6 +19,7 @@ all three save the result as a device file of your own.
 - [Sources folders: rules for an import](#sources-folders-rules-for-an-import)
 - [mbmap: what becomes what](#mbmap-what-becomes-what)
 - [mbmap: what is left out](#mbmap-what-is-left-out)
+- [mbmap: write-only bit fields](#mbmap-write-only-bit-fields)
 - [modbus_local_gateway: what to know](#modbus_local_gateway-what-to-know)
 - [The command line](#the-command-line)
 
@@ -76,7 +77,9 @@ Home Assistant needs internet access for the online steps only, and nothing
 about your installation is sent. The file is saved on your system; from then
 on the integration does not contact the source again. A newer version of a
 map or of the rules is not applied automatically, not even after an update of
-the integration: import the model again to replace your file.
+the integration. Pick the model again and the dialog says whether the source
+has changed since your file was made; to replace your file, rename or delete
+it first.
 
 ## Where the file is and what you may do with it
 
@@ -101,6 +104,13 @@ path.
   the name the import would get, the dialog says so, saves nothing and sets
   the device up with the file that is there. To import afresh, rename or
   delete that file first.
+- An imported file records what it was made from, in
+  [`device.source`](device_files.md#the-device-section): the importer, the file,
+  the map's revision and the checksum from the source's list. When you pick
+  the same model again, the dialog compares that with what the source offers
+  now and says whether the source has changed since. This is the only time a
+  newer version is noticed: the integration does not look for one by itself.
+  A file imported before this was recorded cannot be compared.
 - A file with the name of a bundled one is used instead of the bundled one, as
   for every file in this folder.
 - Once you have checked an imported file against your device, you can remove
@@ -188,8 +198,9 @@ device in the setup dialog; only the built file is.
 | `byte_order`, `word_order` | `swap` |
 | `bit`, `bits` | `mask` (a writable field also gets `read_modify_write`) |
 | `enum` | `map` |
-| `sentinels` | `invalid_values` |
-| `scale_factor` | the value and the exponent register are read as `internal` registers, and a `template:` sensor multiplies them |
+| `sentinels` | `invalid_values`, with what the map calls each value in a comment above it. Such a reading shows as *unknown* in Home Assistant, not as a number |
+| `scale_factor` | the value and the exponent register are read as `internal` registers, and a `template:` sensor multiplies them. A writable one becomes a template `number` that divides by the exponent it last read before it writes |
+| a write-only bit or bit field inside a register | not an entity: it is in the file [as a comment under a warning](#mbmap-write-only-bit-fields) |
 | `role` `firmware` / `serial` | the firmware version and serial number on the device page |
 | `reference` | [`reference`](device_files.md#checking-the-device): the setup dialog reads the register and says so when the device holds something else |
 | `role` `model` with `models` | a `reference` on the model register: the codes or names that stand for one of the map's models. A map without `models` gets none |
@@ -205,13 +216,13 @@ larger one starts with its first groups, up to about 80 entities.
 
 ## mbmap: what is left out
 
-Very little: of the library's roughly 240,000 registers, about 150 cannot be
-converted. The import step and the header of the saved file name each of them
-with the reason.
+Very little: of the library's roughly 240,000 registers, about 150 do not
+become an entity. The import step and the header of the saved file name each
+of them with the reason.
 
-- **A write-only bit or bit field inside a register.** Writing it would need
-  the register's other bits, which cannot be read; writing them as 0 could
-  change other settings.
+- **A write-only bit or bit field inside a register** — nearly all of them.
+  It is kept in the file as a comment; see
+  [below](#mbmap-write-only-bit-fields).
 - **A string longer than 125 registers**, which no single Modbus read can
   hold.
 - **A register the map describes incompletely or wrongly** — no address, an
@@ -222,10 +233,50 @@ Converted, but not as the map says:
 
 - A register marked writable in a read-only area (`input`, `discrete`) is
   read-only.
-- A writable register with a `scale_factor` is read-only.
+- A writable register with a `scale_factor` that is a bit field is
+  read-only. One without both `write_min` and `write_max` gets the widest
+  range its data type can hold, because the exponent is not known when the
+  file is written: check the device's manual before writing.
 - `identify`, `function_reads`, `parts` and the firmware range of the whole map
   are not used. A register with a firmware range of its own is
   converted, with the range in its name.
+
+## mbmap: write-only bit fields
+
+Some maps describe single bits of a command register that can be written and
+not read. To set one bit, a program has to send the whole register, and it
+cannot know what the other bits hold. The import therefore does not create an
+entity for such a field. It writes it into the file as comment lines, each
+under its own warning:
+
+```yaml
+  ## DANGER - DISABLED ON PURPOSE. "Reset alarm" is bit 3 of a register that can only be written
+  ## and never read. Once enabled, every write sends the whole register: this field as chosen
+  ## and ALL OTHER BITS AS 0. ...
+#   reset_alarm:
+#     address: 10
+#     # bit 3 alone: every other bit of the register is written as 0
+#     on_value: 8
+#     static_value: false
+#     ha:
+#       platform: switch
+#       name: Reset alarm
+#       entity_category: config
+```
+
+Removing the `# ` in front of the entity's lines turns it on. Do that only if
+you know what every bit of the register does:
+
+- Every write sends the field at its place and **0 in all other bits**. The
+  other settings in that register are overwritten.
+- What they were before cannot be read back, so it cannot be restored either.
+- Two such fields of one register overwrite each other: switching one sends
+  the other as 0.
+- The entity shows what was last written, not what the device holds.
+
+The import checks that the file still loads with these entities turned on.
+Rules of a [sources folder](#sources-folders-rules-for-an-import) do not see
+them.
 
 ## modbus_local_gateway: what to know
 

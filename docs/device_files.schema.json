@@ -35,6 +35,25 @@
         "untested": {
           "type": "boolean"
         },
+        "source": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "What an import was made from. Written by the importer.",
+          "properties": {
+            "importer": {
+              "type": "string"
+            },
+            "file": {
+              "type": "string"
+            },
+            "revision": {
+              "type": "integer"
+            },
+            "checksum": {
+              "type": "string"
+            }
+          }
+        },
         "max_register_read": {
           "type": "integer",
           "minimum": 1,
@@ -2731,6 +2750,11 @@
           "properties": {
             "entity": {
               "type": "string"
+            },
+            "value": {
+              "type": "string",
+              "pattern": "\\{\\{",
+              "description": "A template that computes what is written; `value` is the UI value."
             }
           },
           "required": [
@@ -2751,6 +2775,11 @@
                 "properties": {
                   "entity": {
                     "type": "string"
+                  },
+                  "value": {
+                    "type": "string",
+                    "pattern": "\\{\\{",
+                    "description": "A template that computes what is written; `value` is the UI value."
                   }
                 },
                 "required": [
