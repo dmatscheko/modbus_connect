@@ -562,10 +562,10 @@ class _Converter:
         if area == "coil" and access == "RW":
             entity["ha"] = {"platform": "switch"}
             return entity, "switch"
-        if access != "R":
-            self.note(_READ_ONLY_AREA, name)
         if access == "W":
             raise _Skip(_WRITE_ONLY)
+        if access != "R":
+            self.note(_READ_ONLY_AREA, name)
         entity["ha"] = {"platform": "binary_sensor"}
         return entity, "binary_sensor"
 
@@ -757,7 +757,8 @@ class _Converter:
         # A whole number steps by 1, a float by a thousandth, a scaled value by its scale.
         step: float | int = 1 if signed is not None else 0.001
         if scale != 1:
-            step = _tidy(abs(scale))
+            # A scale below what _tidy keeps would round to a step of 0.
+            step = _tidy(abs(scale)) or abs(scale)
         ha: dict[str, Any] = {
             "platform": "number",
             "entity_category": "config",

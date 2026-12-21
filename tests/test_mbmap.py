@@ -220,6 +220,8 @@ def test_bit_tables():
     assert entity_of(conversion, "odd")["ha"]["platform"] == "binary_sensor"
     assert conversion.skipped == 2
     assert conversion.platforms == {"binary_sensor": 3, "button": 1, "switch": 2}
+    # a write-only discrete input is skipped for that, and for nothing else
+    assert sum("Lost" in str(note) for note in conversion.notes) == 1
 
 
 def test_bool_bits_of_a_register():
@@ -300,6 +302,14 @@ def test_writable_number_takes_its_limits_from_the_map():
                "step": 0.1, "mode": "box", "unit_of_measurement": "°C", "name": "Setpoint"},
     }
     assert conversion.notes == []
+
+
+def test_writable_number_with_a_tiny_scale_keeps_a_step():
+    conversion, _ = convert(
+        [{"name": "Tiny", "area": "holding", "address": 1, "type": "uint16", "scale": 1e-11,
+          "access": "RW"}]
+    )
+    assert entity_of(conversion, "tiny")["ha"]["step"] == 1e-11
 
 
 @pytest.mark.parametrize(
