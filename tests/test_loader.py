@@ -3,6 +3,7 @@
 from pathlib import Path
 
 import pytest
+import yaml
 from homeassistant.core import HomeAssistant
 
 from custom_components.modbus_connect.loader import (
@@ -12,6 +13,7 @@ from custom_components.modbus_connect.loader import (
     async_list_devices,
     async_load_device,
     device_source,
+    load_yaml,
 )
 from custom_components.modbus_connect.models import display_model
 from custom_components.modbus_connect.schema import DeviceSchemaError
@@ -271,3 +273,25 @@ async def test_a_value_yaml_cannot_read_is_reported_for_that_file_only(
     assert device_source(user_dir(hass) / "odd.yaml") == {}
     with pytest.raises(DeviceSchemaError, match="invalid YAML"):
         await async_load_device(hass, "odd.yaml")
+
+
+async def test_yaml_merge_keys(hass: HomeAssistant) -> None:
+    (user_dir(hass) / "merge.yaml").write_text(
+        "device: {manufacturer: Acme, model: X1}\n"
+        "holding:\n"
+        "  a: &a {address: 1, scan_interval: 10, ha: {platform: sensor}}\n"
+        "  b: &b {<<: *a, address: 2, scan_interval: 20}\n"
+        "  c: {<<: *b, address: 3}\n",
+        encoding="utf-8",
+    )
+    device = await async_load_device(hass, "merge.yaml")
+    assert [(e.key, e.address, e.scan_interval) for e in device.entities] == [
+        ("a", 1, 10), ("b", 2, 20), ("c", 3, 20)]
+
+
+def test_yaml_merge_keys_in_any_order_and_real_duplicates() -> None:
+    # "outer" is built before the mapping it merges is, two levels down
+    text = "x: {deep: {b: &b {<<: {k: 1}, k: 2}}}\nouter: {<<: *b, k: 3}\n"
+    assert load_yaml(text) == {"x": {"deep": {"b": {"k": 2}}}, "outer": {"k": 3}}
+    with pytest.raises(yaml.YAMLError, match="duplicate key 'k'"):
+        load_yaml("a: &a {k: 1}\nb: {<<: *a, k: 2, k: 3}\n")
