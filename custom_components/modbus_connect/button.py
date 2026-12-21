@@ -32,7 +32,7 @@ class ModbusConnectRemoveHiddenButton(ModbusConnectMetaEntity, ButtonEntity):
     "no longer provided") so renames, areas, and enabled/disabled choices
     survive re-enabling. Users who instead want them gone press this: it
     removes every row not currently provided — group-hidden entities and stale
-    keys from an earlier device file — and touches nothing that is provided,
+    keys or platforms from an earlier device file — and touches nothing that is provided,
     so customizations on live (even user-disabled) entities are safe.
     """
 
@@ -45,13 +45,13 @@ class ModbusConnectRemoveHiddenButton(ModbusConnectMetaEntity, ButtonEntity):
 
     async def async_press(self) -> None:
         registry = er.async_get(self.hass)
-        provided = self._coordinator.provided_unique_ids
+        provided = self._coordinator.provided_entities
         stale = [
             reg_entry
             for reg_entry in er.async_entries_for_config_entry(
                 registry, self._coordinator.entry_id
             )
-            if reg_entry.unique_id not in provided
+            if (reg_entry.domain, reg_entry.unique_id) not in provided
         ]
         for reg_entry in stale:
             registry.async_remove(reg_entry.entity_id)

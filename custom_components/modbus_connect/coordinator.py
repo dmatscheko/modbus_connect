@@ -684,27 +684,25 @@ class ModbusConnectCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         return tuple(g for g in self.all_groups if g != BASIC_GROUP)
 
     @property
-    def provided_unique_ids(self) -> set[str]:
-        """Unique ids of every entity the current configuration provides.
+    def provided_entities(self) -> set[tuple[str, str]]:
+        """(platform, unique id) of every entity the current configuration provides.
 
         The registry-cleanup button keeps exactly these; any other registry
-        entry of this config entry is a leftover — a group-hidden entity or a
-        stale key from an earlier device file — and may be removed. Must cover
-        every unique id any platform module creates.
+        entry of this config entry is a leftover — a group-hidden entity, or a
+        stale key or platform from an earlier device file — and may be removed.
+        Must cover every entity any platform module creates.
         """
-        ids = {f"{self.entry_id}_{e.key}" for e in self.visible_entities}
-        ids.update(f"{self.entry_id}_{e.key}_sensor" for e in self.mirrored_entities)
-        ids.update(f"{self.entry_id}_{t.key}" for t in self.visible_templates)
-        ids.update(
-            f"{self.entry_id}_group_{group}" for group in self.group_switch_names
-        )
+        provided = {(e.platform, e.key) for e in self.visible_entities}
+        provided.update(("sensor", f"{e.key}_sensor") for e in self.mirrored_entities)
+        provided.update((t.platform, t.key) for t in self.visible_templates)
+        provided.update(("switch", f"group_{group}") for group in self.group_switch_names)
         if self.show_all_switch:
-            ids.add(f"{self.entry_id}_show_all_entities")
-        ids.add(f"{self.entry_id}_reads_per_refresh")
-        ids.add(f"{self.entry_id}_remove_hidden_entities")
-        ids.add(f"{self.entry_id}_read_failures")
-        ids.add(f"{self.entry_id}_failed_reads")
-        return ids
+            provided.add(("switch", "show_all_entities"))
+        provided.add(("sensor", "reads_per_refresh"))
+        provided.add(("button", "remove_hidden_entities"))
+        provided.add(("binary_sensor", "read_failures"))
+        provided.add(("sensor", "failed_reads"))
+        return {(platform, f"{self.entry_id}_{suffix}") for platform, suffix in provided}
 
     def _plan(self, spans: set[Span]) -> list[Span]:
         """Plan read blocks with this device's read limits and current holes.

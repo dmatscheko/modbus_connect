@@ -1284,8 +1284,8 @@ def test_mirror_of_a_config_control_is_diagnostic() -> None:
     assert build_mirror_description(mode).entity_category is EntityCategory.DIAGNOSTIC
 
 
-async def test_provided_unique_ids_match_registry(hass: HomeAssistant) -> None:
-    # provided_unique_ids drives the cleanup button; it must mirror exactly what
+async def test_provided_entities_match_registry(hass: HomeAssistant) -> None:
+    # provided_entities drives the cleanup button; it must mirror exactly what
     # the platform modules register, or the button would delete live entities.
     write_device_file(hass)
     entry = make_entry()
@@ -1293,10 +1293,10 @@ async def test_provided_unique_ids_match_registry(hass: HomeAssistant) -> None:
     assert await setup_entry(hass, entry, make_client())
 
     registered = {
-        e.unique_id
+        (e.domain, e.unique_id)
         for e in er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
     }
-    assert registered == entry.runtime_data.provided_unique_ids
+    assert registered == entry.runtime_data.provided_entities
 
 
 async def test_remove_hidden_entities_button(hass: HomeAssistant) -> None:
@@ -1336,6 +1336,10 @@ async def test_remove_hidden_entities_button(hass: HomeAssistant) -> None:
         # a live entity the user disabled stays provided and must survive
         core_id = reg.async_get_entity_id("sensor", DOMAIN, f"{entry.entry_id}_core")
         reg.async_update_entity(core_id, disabled_by=er.RegistryEntryDisabler.USER)
+        # a row of the same key from when the device file made it a number
+        reg.async_get_or_create(
+            "number", DOMAIN, f"{entry.entry_id}_core", config_entry=entry
+        )
 
         await hass.services.async_call(
             "button",
@@ -1347,6 +1351,7 @@ async def test_remove_hidden_entities_button(hass: HomeAssistant) -> None:
 
     # the hidden leftover is gone ...
     assert reg.async_get_entity_id("sensor", DOMAIN, f"{entry.entry_id}_extra") is None
+    assert reg.async_get_entity_id("number", DOMAIN, f"{entry.entry_id}_core") is None
     # ... but the provided-though-disabled entity kept its row and customization
     core = reg.async_get(core_id)
     assert core is not None

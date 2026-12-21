@@ -275,7 +275,9 @@ async def test_no_show_all_switch_means_no_bypass_entity(hass, monkeypatch):
     assert coordinator.show_all_switch is False
     assert coordinator.show_all is False  # the stale option is ignored
     assert {e.key for e in coordinator.visible_entities} == {"a"}
-    assert f"{coordinator.entry_id}_show_all_entities" not in coordinator.provided_unique_ids
+    assert ("switch", f"{coordinator.entry_id}_show_all_entities") not in (
+        coordinator.provided_entities
+    )
 
 
 def test_group_named_all_is_an_ordinary_group():
