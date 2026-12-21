@@ -116,8 +116,11 @@ companion *Configuration* device and enable the group — see
 On the device page, open the three-dot menu and choose **Download
 diagnostics**. The file contains the parsed device definition, the poll
 planning state (including quarantined registers and failure counts per entity)
-and the current values. The host is redacted; the values are not, so look the
-file over before posting it publicly.
+and the current values. The host is redacted, and so are the values of text
+entities, of the registers the device's serial number is made from and of
+entities named like a serial number or a secret (password, PIN, token, SSID,
+MAC…). Other values are not, so look the file over before posting it
+publicly.
 
 ## Debug logging
 

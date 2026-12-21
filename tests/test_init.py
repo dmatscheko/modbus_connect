@@ -636,6 +636,41 @@ async def test_options_update_reloads_entry(hass: HomeAssistant) -> None:
     assert entry.runtime_data.update_interval.total_seconds() == pytest.approx(120)
 
 
+def test_diagnostics_leave_out_private_values() -> None:
+    from custom_components.modbus_connect.diagnostics import _private_keys, _shown
+    from custom_components.modbus_connect.schema import parse_device
+
+    sensor = {"platform": "sensor"}
+    device = parse_device(
+        {
+            "device": {"manufacturer": "Acme", "model": "X1",
+                       "serial_number": "{{ id_high }}-{{ id_low }}"},
+            "holding": {
+                "id_high": {"address": 1, "ha": sensor},
+                "id_low": {"address": 2, "ha": sensor},
+                "label": {"address": 3, "type": "string", "count": 4, "ha": sensor},
+                "wifi_password": {"address": 10, "ha": sensor},
+                "code": {"address": 11, "ha": {**sensor, "name": "Service PIN"}},
+                "serial_num": {"address": 12, "type": "uint32", "ha": sensor},
+                "geraet": {"address": 14, "ha": {**sensor, "name": "Seriennummer"}},
+                "kennwort": {"address": 15, "ha": sensor},
+                # nothing private: "pin" and "mac" only as parts of words
+                "spinning_reserve": {"address": 20, "ha": sensor},
+                "machine_state": {"address": 21, "ha": sensor},
+                "temperature": {"address": 22, "ha": sensor},
+            },
+        },
+        "t.yaml",
+    )
+    private = _private_keys(device)
+    assert private == {"id_high", "id_low", "label", "wifi_password", "code", "serial_num",
+                       "geraet", "kennwort"}
+    by_key = {e.key: e for e in device.entities}
+    assert _shown(by_key["code"], 1234, private) == "**REDACTED**"
+    assert _shown(by_key["code"], None, private) is None  # "not read" stays visible
+    assert _shown(by_key["temperature"], 21.5, private) == 21.5
+
+
 async def test_diagnostics(hass: HomeAssistant) -> None:
     entry = make_entry()
     assert await setup_entry(hass, entry, make_client())
@@ -646,6 +681,13 @@ async def test_diagnostics(hass: HomeAssistant) -> None:
     assert diagnostics["device"]["model"] == "X1"
     assert diagnostics["polling"]["last_update_success"] is True
     assert diagnostics["polling"]["rounded_intervals"] == {}
+    # only what was learned: the file's own bad_addresses are listed with the device
+    entry.runtime_data.holes |= {("holding", 900)}
+    again = await async_get_config_entry_diagnostics(hass, entry)
+    assert again["polling"]["learned_holes"] == [("holding", 900)]
+    assert set(map(tuple, again["device"]["bad_addresses"])) == set(
+        entry.runtime_data.device_def.bad_addresses
+    )
     by_key = {e["key"]: e for e in diagnostics["entities"]}
     assert by_key["temperature"]["value"] == pytest.approx(21.5)
     assert by_key["temperature"]["address"] == 0

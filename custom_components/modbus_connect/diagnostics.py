@@ -2,15 +2,42 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
-from homeassistant.components.diagnostics import async_redact_data
+from homeassistant.components.diagnostics import REDACTED, async_redact_data
 from homeassistant.const import CONF_HOST
 from homeassistant.core import HomeAssistant
 
 from .coordinator import ModbusConnectConfigEntry
+from .models import TYPE_STRING, DeviceDef, EntityDef
 
 TO_REDACT = {CONF_HOST}
+
+# A diagnostics file is made to be attached to an issue. Values that tell a
+# device or its owner apart, or open it, are left out of it: every text, what
+# the file's serial number is made from, and registers named like a secret.
+_PRIVATE_NAME = re.compile(
+    r"serial|seriennummer|passw|kennwort|geheim|passphrase|secret|token|ssid|imei|iccid|(?<![a-z])(?:pin|mac|sn|key|apn|ip)(?![a-z])",
+    re.IGNORECASE,
+)
+
+
+def _private_keys(device: DeviceDef) -> set[str]:
+    """The entities whose value is not put in the diagnostics."""
+    serial = device.serial_number or ""
+    return {
+        defn.key
+        for defn in device.entities
+        if defn.type == TYPE_STRING
+        or _PRIVATE_NAME.search(defn.key.replace("_", " "))
+        or _PRIVATE_NAME.search(str(defn.ha.get("name") or ""))
+        or re.search(rf"\b{re.escape(defn.key)}\b", serial)
+    }
+
+
+def _shown(defn: EntityDef, value: Any, private: set[str]) -> Any:
+    return REDACTED if defn.key in private and value is not None else value
 
 
 async def async_get_config_entry_diagnostics(
@@ -20,6 +47,7 @@ async def async_get_config_entry_diagnostics(
     coordinator = entry.runtime_data
     device = coordinator.device_def
     data = coordinator.data or {}
+    private = _private_keys(device)
 
     return {
         "entry": {
@@ -59,7 +87,8 @@ async def async_get_config_entry_diagnostics(
                 for key, (configured, effective) in sorted(coordinator.rounded_intervals.items())
             },
             "consecutive_failures": coordinator.consecutive_failures,
-            "learned_holes": sorted(coordinator.holes),
+            # without the file's own bad_addresses, which are listed above
+            "learned_holes": sorted(coordinator.holes - device.bad_addresses),
             "last_read_count": coordinator.last_read_count,
             "last_polled_count": coordinator.last_polled_count,
             "read_entity_count": coordinator.read_entity_count,
@@ -81,7 +110,7 @@ async def async_get_config_entry_diagnostics(
                 "count": defn.count,
                 "type": defn.type,
                 "scan_interval": defn.scan_interval,
-                "value": data.get(defn.key),
+                "value": _shown(defn, data.get(defn.key), private),
             }
             for defn in device.entities
         ],
