@@ -2862,3 +2862,45 @@ def test_bits_up_to_the_end_of_the_type_are_fine():
 def test_reports_position_must_be_true_or_false():
     with pytest.raises(DeviceSchemaError, match="must be true or false"):
         parse_device(doc(v={"address": 1, "ha": {"platform": "valve", "reports_position": "no"}}))
+
+
+_LOCALIZED_MODE = {
+    **DEVICE,
+    "translations": {"Eco": {"de": "Spar"}},
+    "holding": {
+        "mode": {"address": 1, "internal": True},
+        "mapped": {"address": 2, "map": {0: "Eco", 1: "Boost"}, "ha": {"platform": "select"}},
+    },
+}
+
+
+@pytest.mark.parametrize("language", ["en", "de"])
+def test_explicit_options_and_the_map_that_writes_them_are_translated_alike(language):
+    action = {"entity": "mode", "map": {"Eco": 0, "Boost": 1}}
+    for target in (action, {"by": "{{ 1 }}", "cases": {1: action}}):
+        device = parse_device(
+            {**_LOCALIZED_MODE, "template": {"t": {
+                "ha": {"platform": "select"}, "state": "{{ 'Boost' }}",
+                "options": ["Eco", "Boost"], "select_option": target}}},
+            language=language,
+        )
+        config = device.templates[0].config
+        written = config["select_option"]
+        if isinstance(written, SwitchTarget):
+            written = written.cases["1"]
+        assert config["options"] == ["Spar" if language == "de" else "Eco", "Boost"]
+        assert written.value_map == {config["options"][0]: 0, "Boost": 1}
+
+
+@pytest.mark.parametrize("language", ["en", "de"])
+def test_fan_presets_that_are_labels_of_the_target_are_translated_with_them(language):
+    device = parse_device(
+        {**_LOCALIZED_MODE, "template": {"t": {
+            "ha": {"platform": "fan"}, "state": "{{ true }}",
+            "turn_on": {"entity": "mode", "value": 1}, "turn_off": {"entity": "mode", "value": 0},
+            "preset_mode": "{{ mapped }}", "preset_modes": ["Eco", "Boost"],
+            "set_preset_mode": {"entity": "mapped"}}}},
+        language=language,
+    )
+    assert device.templates[0].config["preset_modes"] == [
+        "Spar" if language == "de" else "Eco", "Boost"]

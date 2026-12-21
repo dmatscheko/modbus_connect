@@ -1862,6 +1862,28 @@ def _post_climate(
     )
 
 
+def _targets(target: WriteTarget | SwitchTarget) -> list[WriteTarget]:
+    """What an action may write to: its one target, or each case's."""
+    return list(target.cases.values()) if isinstance(target, SwitchTarget) else [target]
+
+
+def _localized_ui_values(
+    ctx: _Ctx, target: WriteTarget | SwitchTarget
+) -> WriteTarget | SwitchTarget:
+    """``target`` with the UI values its map translates in the file's language."""
+    if isinstance(target, SwitchTarget):
+        cases = {
+            case: replace(tgt, value_map=_localized_keys(ctx, tgt.value_map))
+            for case, tgt in target.cases.items()
+        }
+        return replace(target, cases=cases)
+    return replace(target, value_map=_localized_keys(ctx, target.value_map))
+
+
+def _localized_keys(ctx: _Ctx, value_map: dict[str, object] | None) -> dict[str, object] | None:
+    return None if value_map is None else {ctx.localize(k): v for k, v in value_map.items()}
+
+
 def _post_select(
     ctx: _Ctx,
     raw: dict[str, Any],
@@ -1879,13 +1901,11 @@ def _post_select(
         # label) could never match its options, and an unwritable option would
         # fail on every select.
         options = [ctx.localize(o) for o in _str_list(ctx, "options", raw["options"])]
+        # The keys of a map that writes them are the same texts.
+        config["select_option"] = target = _localized_ui_values(ctx, target)
+        target_map = getattr(target, "value_map", None)
         if target_map is None:
-            targets = (
-                list(target.cases.values())
-                if isinstance(target, SwitchTarget)
-                else [target]
-            )
-            for tgt in targets:
+            for tgt in _targets(target):
                 if tgt.value_map is not None:
                     continue  # the per-case map translates the option instead
                 for option in options:
@@ -1917,6 +1937,14 @@ def _post_fan(
         presets = list(vmap)
     if presets is not None:
         config["preset_modes"] = _str_list(ctx, "preset_modes", presets)
+        target = config.get("set_preset_mode")
+        if target is not None and any(
+            tgt.value_map is None and defs[tgt.entity].value_map for tgt in _targets(target)
+        ):
+            # Written as they are, the presets are labels of the target's map,
+            # which is translated.
+            config["preset_modes"] = [ctx.localize(p) for p in config["preset_modes"]]
+            config["set_preset_mode"] = _localized_ui_values(ctx, target)
     if ("preset_mode" in config or "set_preset_mode" in config) and "preset_modes" not in config:
         raise ctx.fail(
             "fan presets need 'preset_modes' (or a 'map' on set_preset_mode)"
