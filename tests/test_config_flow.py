@@ -932,3 +932,167 @@ async def test_rtu_over_tcp_framer_stored(hass: HomeAssistant) -> None:
     assert result["data"][CONF_FRAMER] == FRAMER_RTU
     # framing does not identify a different device
     assert result["result"].unique_id == UNIQUE_ID
+
+
+# --- the device check: registers with a reference ---------------------------
+
+DEVICE_YAML_REFERENCE = """
+device:
+  manufacturer: Acme
+  model: X4
+holding:
+  type_code:
+    address: 10
+    reference: [362, 363]
+    ha:
+      platform: sensor
+      name: "Type *code*"
+  model_name:
+    address: 20
+    type: string
+    count: 2
+    reference: ACME
+    ha:
+      platform: sensor
+      name: Model name
+  temperature:
+    address: 0
+    ha:
+      platform: sensor
+      name: Temperature
+"""
+
+_READ = "custom_components.modbus_connect.config_flow.async_read_device"
+_READ_SERIAL = "custom_components.modbus_connect.config_flow.async_read_serial_device"
+ACME = [0x4143, 0x4D45]  # "ACME"
+
+
+async def _to_connection_form(hass: HomeAssistant, step: str = "connection") -> ConfigFlowResult:
+    write_device_file(hass, "acme_x4.yaml", DEVICE_YAML_REFERENCE)
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_FILENAME: "acme_x4.yaml", CONF_NAME: "Meter"}
+    )
+    with patch_ports():
+        return await pick(hass, result, step)
+
+
+async def test_a_device_that_matches_its_file_is_set_up_without_a_question(
+    hass: HomeAssistant,
+) -> None:
+    result = await _to_connection_form(hass)
+    with patch_probe(True), patch_setup(), patch(_READ, return_value=[[363], ACME]) as read:
+        result = await hass.config_entries.flow.async_configure(result["flow_id"], CONNECTION)
+        await hass.async_block_till_done()
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    host, port, device_id, spans = read.call_args.args
+    assert (host, port, device_id) == ("192.0.2.1", 502, 7)
+    assert [str(s) for s in spans] == ["holding@10+1", "holding@20+2"]
+    assert read.call_args.kwargs == {"framer": FRAMER_SOCKET}
+
+
+async def test_a_device_that_does_not_match_is_reported_and_set_up_on_request(
+    hass: HomeAssistant, caplog
+) -> None:
+    result = await _to_connection_form(hass)
+    with patch_probe(True), patch_setup(), patch(_READ, return_value=[[0], [0x4F54, 0x4852]]):
+        result = await hass.config_entries.flow.async_configure(result["flow_id"], CONNECTION)
+        assert result["type"] is FlowResultType.FORM
+        assert result["step_id"] == "device_check"
+        assert not result["data_schema"].schema
+        placeholders = result["description_placeholders"]
+        assert placeholders["device"] == "Meter"
+        assert placeholders["mismatches"] == (
+            # text of the file and of the device is not taken as markup
+            "- Type \\*code\\* (holding 10): expected 362 (0x16A) / 363 (0x16B), found 0\n"
+            "- Model name (holding 20): expected ACME, found OTHR"
+        )
+        assert "acme_x4.yaml: holding@10 holds 0" in caplog.text
+        result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
+        await hass.async_block_till_done()
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["title"] == "Meter"
+    assert result["data"]["host"] == "192.0.2.1"
+
+
+async def test_a_register_that_cannot_be_read_says_nothing(hass: HomeAssistant) -> None:
+    result = await _to_connection_form(hass)
+    with patch_probe(True), patch_setup(), patch(_READ, return_value=[None, ACME]):
+        result = await hass.config_entries.flow.async_configure(result["flow_id"], CONNECTION)
+        await hass.async_block_till_done()
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+
+
+async def test_a_file_without_references_reads_nothing_more(hass: HomeAssistant) -> None:
+    write_device_file(hass)
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], DEVICE_STEP)
+    result = await pick(hass, result, "connection")
+    with patch_probe(True), patch_setup(), patch(_READ) as read:
+        result = await hass.config_entries.flow.async_configure(result["flow_id"], CONNECTION)
+        await hass.async_block_till_done()
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    read.assert_not_called()
+
+
+async def test_the_device_check_on_a_serial_port_and_in_german(hass: HomeAssistant) -> None:
+    hass.config.language = "de"
+    result = await _to_connection_form(hass, "serial")
+    with patch_serial_probe(True), patch_ports(), patch_setup(), patch(
+        _READ_SERIAL, return_value=[[363], [0x4F54, 0x4852]]
+    ) as read:
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], SERIAL_CONNECTION
+        )
+        assert result["step_id"] == "device_check"
+        assert result["description_placeholders"]["mismatches"] == (
+            "- Model name (holding 20): erwartet ACME, gefunden OTHR"
+        )
+        result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
+        await hass.async_block_till_done()
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert read.call_args.args[:2] == ("/dev/ttyUSB0", 7)
+    assert read.call_args.kwargs == {
+        "baudrate": 19200, "bytesize": 8, "parity": "E", "stopbits": 1,
+    }
+
+
+async def test_the_device_check_on_reconfigure(hass: HomeAssistant) -> None:
+    write_device_file(hass)
+    write_device_file(hass, "acme_x4.yaml", DEVICE_YAML_REFERENCE)
+    entry = make_entry()
+    entry.add_to_hass(hass)
+    result = await start_reconfigure(hass, entry)
+    with patch_probe(True), patch_setup(), patch(_READ, return_value=[[5], ACME]):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {CONF_FILENAME: "acme_x4.yaml", CONF_NAME: "Renamed"}
+        )
+        result = await pick(hass, result, "reconfigure_connection")
+        result = await hass.config_entries.flow.async_configure(result["flow_id"], CONNECTION)
+        assert result["step_id"] == "device_check"
+        assert entry.data[CONF_FILENAME] == "acme_x1.yaml"  # nothing is changed before the answer
+        result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
+        await hass.async_block_till_done()
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "reconfigure_successful"
+    assert entry.data[CONF_FILENAME] == "acme_x4.yaml"
+
+
+async def test_only_the_first_references_are_read(hass: HomeAssistant) -> None:
+    many = "".join(
+        f"  r{i}:\n    address: {i}\n    reference: 1\n    ha: {{platform: sensor, name: R{i}}}\n"
+        for i in range(7)
+    )
+    write_device_file(
+        hass, "many.yaml", f"device: {{manufacturer: Acme, model: Many}}\nholding:\n{many}"
+    )
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_FILENAME: "many.yaml", CONF_NAME: ""}
+    )
+    result = await pick(hass, result, "connection")
+    with patch_probe(True), patch_setup(), patch(_READ, return_value=[[1]] * 4) as read:
+        result = await hass.config_entries.flow.async_configure(result["flow_id"], CONNECTION)
+        await hass.async_block_till_done()
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert len(read.call_args.args[3]) == 4

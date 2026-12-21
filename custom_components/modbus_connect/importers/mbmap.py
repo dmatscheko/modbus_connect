@@ -405,6 +405,7 @@ class _Converter:
         key = self.new_key(name)
         entity["ha"]["name"] = self.unique_name(name, reg)
         self._role(reg, key, entity, platform)
+        self._reference(reg, entity, area)
         self._add_visible(reg, entity)
         self.tables[area][key] = entity
         self.platforms[platform] += 1
@@ -442,6 +443,50 @@ class _Converter:
             self.firmware_keys.append(key)
         elif role == "serial" and self.serial_key is None:
             self.serial_key = key
+
+    def _reference(self, reg: dict[str, Any], entity: dict[str, Any], area: str) -> None:
+        """What a device this map fits holds in the register: the map's
+        ``reference``, and for the register with the role ``model`` the codes
+        or names of the map's ``models``. Both are raw values."""
+        if reg.get("access") == "W" or "static_value" in entity or "read_register" in entity:
+            return  # not read
+        kind = (
+            "bool" if area in _BIT_TABLES
+            else "string" if entity.get("type") == "string"
+            else "float" if str(entity.get("type", "")).startswith("float")
+            else "int"
+        )
+        values: list[Any] = []
+        given = _reference_value(reg.get("reference"), kind)
+        if given is not None:
+            values.append(given)
+        if reg.get("role") == "model":
+            values += [v for v in self._model_values(reg, entity, kind) if v not in values]
+        if len(values) == 1:
+            entity["reference"] = values[0]
+        elif values:
+            entity["reference"] = values
+
+    def _model_values(self, reg: dict[str, Any], entity: dict[str, Any], kind: str) -> list[Any]:
+        """The raw values of the model register that stand for one of the map's
+        ``models``. A map without ``models`` names no device to compare with:
+        its ``model`` is a name for people, often of a whole series."""
+        models = [m.casefold() for item in _as_list(self.doc.get("models")) if (m := _text(item))]
+        if not models:
+            return []
+        if kind == "string":
+            return [m for item in _as_list(self.doc.get("models")) if (m := _text(item))]
+        if kind != "int":
+            return []
+        table = entity.get("map")
+        if isinstance(table, dict):
+            # A label often says more than the model's name ("X 3.0M-12" for
+            # the model "X 3.0M"), so one may hold the other.
+            return [
+                code for code, label in table.items()
+                if any(m in str(label).casefold() or str(label).casefold() in m for m in models)
+            ]
+        return [code for m in models if (code := parse_int(m)) is not None]
 
     # -- bits --
 
@@ -863,7 +908,30 @@ class _Converter:
             status=status,
             revision=revision,
             description=_text(doc.get("description")),
+            documents=self._documents(),
+            source_notes=[text for note in _as_list(doc.get("notes")) if (text := _text(note))],
         )
+
+    def _documents(self) -> list[str]:
+        """The map's ``source`` and ``sources``, one line each."""
+        lines = [text] if (text := _text(self.doc.get("source"))) else []
+        for item in _as_list(self.doc.get("sources")):
+            title = _text(item.get("title")) if isinstance(item, dict) else None
+            if title is None:
+                continue
+            parts = [title]
+            if version := _text(item.get("version")):
+                parts.append(f"version {version}")
+            if date := _text(item.get("date")):
+                parts.append(date)
+            line = ", ".join(parts)
+            url = _text(item.get("url"))
+            if url and url.startswith(("http://", "https://")) and " " not in url:
+                line += f": {url}"
+            if note := _text(item.get("note")):
+                line += f" ({note})"
+            lines.append(line)
+        return lines
 
     def _groups(self, device: dict[str, Any]) -> tuple[list[GroupInfo], list[str]]:
         """Turn the maps' display groups into entity groups. A small device gets
@@ -935,6 +1003,24 @@ class _Converter:
         if parse_int(doc.get("stopbits")) in (1, 2):
             out["stopbits"] = parse_int(doc.get("stopbits"))
         return out
+
+
+def _reference_value(value: Any, kind: str) -> Any:
+    """A register's ``reference`` as the device file takes it, or None when it
+    does not fit the register's type."""
+    if kind == "bool":
+        return value if isinstance(value, bool) else None
+    if kind == "string":
+        return _text(value)
+    if isinstance(value, bool):
+        return None
+    if kind == "float":
+        return value if isinstance(value, (int, float)) and math.isfinite(value) else None
+    return parse_int(value)
+
+
+def _as_list(value: Any) -> list[Any]:
+    return value if isinstance(value, list) else []
 
 
 def _limit(value: Any) -> float | None:

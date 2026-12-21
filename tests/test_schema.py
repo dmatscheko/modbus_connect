@@ -170,6 +170,38 @@ def test_modbus_id_at_its_older_place_is_read_next_to_a_connection_block():
     assert (dev.modbus_id, dev.baudrate) == (9, 2400)
 
 
+@pytest.mark.parametrize(
+    ("table", "entity", "expected"),
+    [
+        ("holding", {"reference": 0x016A}, (0x016A,)),
+        ("holding", {"reference": [1, 2]}, (1, 2)),
+        ("holding", {"type": "string", "count": 4, "reference": "PM5110"}, ("PM5110",)),
+        ("input", {"type": "float32", "reference": 1.5}, (1.5,)),
+        ("holding", {"mask": 0xFF00, "reference": 3}, (3,)),
+        ("discrete", {"reference": True}, (True,)),
+        ("holding", {}, ()),
+    ],
+)
+def test_reference_parsed(table, entity, expected):
+    platform = "binary_sensor" if table == "discrete" else "sensor"
+    dev = parse_device(
+        {"device": {"manufacturer": "A", "model": "X"},
+         table: {"x": {"address": 1, **entity, "ha": {"platform": platform}}}},
+        "t.yaml",
+    )
+    assert dev.entities[0].reference == expected
+
+
+def test_reference_on_an_internal_register():
+    dev = parse_device(
+        {"device": {"manufacturer": "A", "model": "X"},
+         "holding": {"code": {"address": 1, "internal": True, "reference": 7},
+                     "x": {"address": 2, "ha": {"platform": "sensor"}}}},
+        "t.yaml",
+    )
+    assert dev.entities[0].reference == (7,)
+
+
 def test_device_defaults_parsed():
     data = {
         "device": {
@@ -824,6 +856,58 @@ ERROR_CASES = [
         "bad_device_modbus_id",
         {"device": {"manufacturer": "A", "model": "X", "modbus_id": 256}},
         "device.modbus_id",
+    ),
+    (
+        "reference_of_the_wrong_kind",
+        {"device": {"manufacturer": "A", "model": "X"},
+         "holding": {"x": {"address": 1, "reference": "abc", "ha": {"platform": "sensor"}}}},
+        "'reference' must be an integer",
+    ),
+    (
+        "reference_true_is_not_an_integer",
+        {"device": {"manufacturer": "A", "model": "X"},
+         "holding": {"x": {"address": 1, "reference": True, "ha": {"platform": "sensor"}}}},
+        "'reference' must be an integer",
+    ),
+    (
+        "reference_text_for_a_string",
+        {"device": {"manufacturer": "A", "model": "X"},
+         "holding": {"x": {"address": 1, "type": "string", "count": 2, "reference": 5,
+                           "ha": {"platform": "sensor"}}}},
+        "'reference' must be a text",
+    ),
+    (
+        "reference_number_for_a_float",
+        {"device": {"manufacturer": "A", "model": "X"},
+         "holding": {"x": {"address": 1, "type": "float32", "reference": "1.5",
+                           "ha": {"platform": "sensor"}}}},
+        "'reference' must be a number",
+    ),
+    (
+        "reference_boolean_for_a_coil",
+        {"device": {"manufacturer": "A", "model": "X"},
+         "coil": {"x": {"address": 1, "reference": 1, "ha": {"platform": "binary_sensor"}}}},
+        "'reference' must be true or false",
+    ),
+    (
+        "reference_empty_list",
+        {"device": {"manufacturer": "A", "model": "X"},
+         "holding": {"x": {"address": 1, "reference": [], "ha": {"platform": "sensor"}}}},
+        "'reference' must be a value or a non-empty list",
+    ),
+    (
+        "reference_on_a_time",
+        {"device": {"manufacturer": "A", "model": "X"},
+         "holding": {"x": {"address": 1, "type": "time", "reference": 5,
+                           "ha": {"platform": "time"}}}},
+        "'reference' is not valid for a time",
+    ),
+    (
+        "reference_on_a_register_that_is_not_read",
+        {"device": {"manufacturer": "A", "model": "X"},
+         "holding": {"x": {"address": 1, "reference": 5, "write_value": 1,
+                           "ha": {"platform": "button"}}}},
+        "'reference' needs a register that is read",
     ),
     (
         "bad_connection_modbus_id",

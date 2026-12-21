@@ -61,6 +61,7 @@ STRING = {"type": "string"}
 NUMBER = {"type": "number"}
 INTEGER = {"type": "integer"}
 BOOLEAN = {"type": "boolean"}
+_REFERENCE_VALUE = {"type": ["integer", "number", "string", "boolean"]}
 GROUPS = {"type": "array", "items": STRING, "minItems": 1}
 # YAML integer keys reach the language server stringified
 INT_KEYED_MAP = {
@@ -288,6 +289,12 @@ def _entity(bit_table: bool) -> dict[str, Any]:
                 "offset": NUMBER,
                 "map": SIGNED_INT_KEYED_MAP,
                 "invalid_values": {"type": "array", "items": INTEGER, "minItems": 1},
+                "reference": {
+                    "anyOf": [
+                        _REFERENCE_VALUE,
+                        {"type": "array", "items": _REFERENCE_VALUE, "minItems": 1},
+                    ]
+                },
                 "flags": INT_KEYED_MAP,
                 "rectify_time": BOOLEAN,
             }

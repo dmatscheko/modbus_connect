@@ -194,6 +194,71 @@ async def async_probe_serial_device(
     return await _probe_read(client, device_id, span)
 
 
+async def _read_spans(
+    client: _InnerClient, device_id: int, spans: list[Span]
+) -> list[list[int] | list[bool] | None]:
+    """Connect and read each span once: its values, or None where the read
+    failed. Nothing is raised; a connection that does not come up fails them all."""
+    values: list[list[int] | list[bool] | None] = []
+    try:
+        try:
+            connected = bool(await client.connect())
+        except _CONN_ERRORS:
+            connected = False
+        read = _read_funcs(client)
+        for span in spans:
+            if not connected:
+                values.append(None)
+                continue
+            try:
+                response = await read[span.table](
+                    address=span.start, count=span.count, device_id=device_id
+                )
+            except _CONN_ERRORS:
+                values.append(None)
+                continue
+            got = None
+            if not response.isError():
+                got = response.bits if span.table in BIT_TABLES else response.registers
+            values.append(list(got[: span.count]) if got and len(got) >= span.count else None)
+    finally:
+        client.close()
+    return values
+
+
+async def async_read_device(
+    host: str,
+    port: int,
+    device_id: int,
+    spans: list[Span],
+    *,
+    framer: str = "socket",
+    timeout: float = 3.0,
+) -> list[list[int] | list[bool] | None]:
+    """Config-flow check: read a few spans from the device over a connection of
+    its own. One result per span: the values, or None where the read failed."""
+    client = AsyncModbusTcpClient(
+        host, port=port, framer=FramerType(framer), timeout=timeout, retries=1
+    )
+    return await _read_spans(client, device_id, spans)
+
+
+async def async_read_serial_device(
+    serial_port: str,
+    device_id: int,
+    spans: list[Span],
+    *,
+    baudrate: int = DEFAULT_BAUDRATE,
+    bytesize: int = DEFAULT_BYTESIZE,
+    parity: str = DEFAULT_PARITY,
+    stopbits: int = DEFAULT_STOPBITS,
+    timeout: float = 3.0,
+) -> list[list[int] | list[bool] | None]:
+    """Serial twin of :func:`async_read_device`."""
+    client = _serial_client(serial_port, baudrate, bytesize, parity, stopbits, timeout, 1)
+    return await _read_spans(client, device_id, spans)
+
+
 class ModbusBlockClient:
     """One shared connection per target — a TCP gateway (host:port) or a local
     serial port — refcounted by config entry."""

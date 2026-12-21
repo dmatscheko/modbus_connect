@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import math
 import struct
+from dataclasses import replace
 from datetime import time as dt_time
 
 from .models import (
@@ -168,6 +169,44 @@ def decode(defn: EntityDef, raw: list[int] | list[bool] | bool) -> object:
     if isinstance(num, float):
         num = round(num, 10)  # drop binary artifacts of decimal multipliers (0.1 etc.)
     return _int_if_whole(num)
+
+
+def decode_raw(defn: EntityDef, raw: list[int] | list[bool] | bool) -> object:
+    """The value as the register holds it: decoded by type, ``swap`` and
+    ``mask``, before ``map``, ``flags``, ``multiplier`` and ``offset``, and with
+    no value filtered out. This is what an entity's ``reference`` is compared
+    with."""
+    return decode(
+        replace(
+            defn, value_map=None, flags=None, multiplier=None, offset=None,
+            invalid_values=frozenset(),
+        ),
+        raw,
+    )
+
+
+def _same_float(fmt: str, one: float, other: float) -> bool:
+    try:
+        return struct.pack(fmt, one) == struct.pack(fmt, other)
+    except (OverflowError, struct.error):  # a value the type cannot hold
+        return False
+
+
+def matches_reference(defn: EntityDef, value: object) -> bool:
+    """Whether a raw value (see decode_raw) is one of the entity's reference
+    values. Text is compared without case and surrounding spaces, a float at
+    the precision of its type."""
+    for expected in defn.reference:
+        if isinstance(expected, str) or isinstance(value, str):
+            if str(expected).strip().casefold() == str(value).strip().casefold():
+                return True
+        elif isinstance(value, (int, float)) and isinstance(expected, (int, float)):
+            if defn.type in FLOAT_TYPES:
+                if _same_float(_FLOAT_FMT[defn.type], float(value), float(expected)):
+                    return True
+            elif value == expected:
+                return True
+    return False
 
 
 def encode(

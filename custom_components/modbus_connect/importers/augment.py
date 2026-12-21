@@ -200,7 +200,7 @@ SECTIONS = (*TABLES, "template")
 # except the blocks handled separately (map/flags/read_register/internal/ha).
 ENTITY_FIELD_ORDER = (
     "address", "type", "count", "swap", "mask", "sum_scale", "multiplier", "offset",
-    "invalid_values",
+    "invalid_values", "reference",
     "on_value", "off_value", "write_value", "static_value", "optimistic_default",
     "write_multiple", "read_modify_write", "confirm_delay", "write_always", "rectify_time",
     "max_change", "never_resets", "scan_interval", "duplicate_as_sensor", "groups",

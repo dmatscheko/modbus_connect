@@ -7,6 +7,7 @@ attachment.
 
 - [Setup: "Failed to connect"](#setup-failed-to-connect)
 - [Setup: "no device answered under this Modbus device ID"](#setup-no-device-answered-under-this-modbus-device-id)
+- [Setup: "The device does not match the device file"](#setup-the-device-does-not-match-the-device-file)
 - [Setup: "This device file could not be loaded"](#setup-this-device-file-could-not-be-loaded)
 - [Some entities are unavailable](#some-entities-are-unavailable)
 - [Everything is unavailable](#everything-is-unavailable)
@@ -38,6 +39,25 @@ The connection works, but the device stayed silent.
 - Check the Modbus device ID — this is the usual cause.
 - Check that the device is powered and that the RS-485 side of the gateway is
   wired and uses the right baud rate and parity.
+
+## Setup: "The device does not match the device file"
+
+The device answered, but a register the device file knows the value of holds
+something else. The dialog lists each such register with the expected and the
+found value.
+
+- A model code or name that differs: the file is for another model or
+  variant. Pick the right file, or check the device file's `models` in its
+  source.
+- A value that looks like the expected one with its bytes or halves swapped,
+  or the value of the neighbouring register: the byte order or the addresses
+  of the file are off for this device, and other values will be wrong too.
+- A newer firmware can report another code while the registers stayed the
+  same. Then go on, and check a few values against the device's display.
+
+You can set the device up all the same. Be careful with writing until the
+values have been checked. The check uses the
+[`reference`](device_files.md#checking-the-device) values of the device file.
 
 ## Setup: "This device file could not be loaded"
 

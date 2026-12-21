@@ -140,6 +140,7 @@ _MODBUS_KEYS = {
     "rectify_time",
     "read_modify_write",
     "invalid_values",
+    "reference",
     "max_change",
     "never_resets",
     "scan_interval",
@@ -786,6 +787,7 @@ def _parse_entity(ctx: _Ctx, key: str, raw: Any, table: str) -> EntityDef:
         rectify_time=rectify_time,
         read_modify_write=read_modify_write,
         invalid_values=invalid_values,
+        reference=_parse_reference(ctx, raw.get("reference"), table, typ, sum_scale),
         max_change=max_change,
         never_resets=_bool(ctx, raw, "never_resets"),
         scan_interval=scan_interval,
@@ -793,6 +795,8 @@ def _parse_entity(ctx: _Ctx, key: str, raw: Any, table: str) -> EntityDef:
         groups=groups,
         ha=parsed_ha,
     )
+    if defn.reference and not defn.polls:
+        raise ctx.fail("'reference' needs a register that is read")
     if not defn.internal:
         _check_platform_semantics(ctx, defn)
     elif defn.write_always and defn.table not in WRITABLE_TABLES:
@@ -943,6 +947,42 @@ def _parse_invalid_values(
         if not lo <= value <= hi:
             raise ctx.fail(f"'invalid_values' entry {value} does not fit {typ} ({lo}..{hi})")
     return frozenset(raw)
+
+
+def _parse_reference(
+    ctx: _Ctx, raw: Any, table: str, typ: str, sum_scale: tuple[float, ...] | None
+) -> tuple[int | float | str | bool, ...]:
+    """The raw value, or the list of raw values, a fitting device holds in this
+    register (see EntityDef.reference)."""
+    if raw is None:
+        return ()
+    values = raw if isinstance(raw, list) else [raw]
+    if not values:
+        raise ctx.fail("'reference' must be a value or a non-empty list of values")
+    if typ == TYPE_TIME or sum_scale is not None:
+        raise ctx.fail("'reference' is not valid for a time or a sum_scale entity")
+    if table in BIT_TABLES:
+        kind = "true or false"
+    elif typ == TYPE_STRING:
+        kind = "a text"
+    elif typ in FLOAT_TYPES:
+        kind = "a number"
+    else:
+        kind = "an integer"
+    for value in values:
+        if not _is_reference(value, kind):
+            raise ctx.fail(f"'reference' must be {kind} for this register, got {value!r}")
+    return tuple(values)
+
+
+def _is_reference(value: Any, kind: str) -> bool:
+    if kind == "true or false":
+        return isinstance(value, bool)
+    if kind == "a text":
+        return isinstance(value, str)
+    if kind == "a number":
+        return _is_number(value)
+    return isinstance(value, int) and not isinstance(value, bool)
 
 
 def _derive_count(

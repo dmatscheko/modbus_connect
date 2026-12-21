@@ -423,6 +423,30 @@
           },
           "minItems": 1
         },
+        "reference": {
+          "anyOf": [
+            {
+              "type": [
+                "integer",
+                "number",
+                "string",
+                "boolean"
+              ]
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": [
+                  "integer",
+                  "number",
+                  "string",
+                  "boolean"
+                ]
+              },
+              "minItems": 1
+            }
+          ]
+        },
         "flags": {
           "type": "object",
           "patternProperties": {

@@ -205,6 +205,19 @@ def test_a_rule_with_modbus_id_at_the_older_place_replaces_the_sources_value():
     assert "modbus_id" not in ir["device"]
 
 
+def test_emit_reference_as_a_value_or_an_inline_list():
+    ir = aug.intermediate({"manufacturer": "A", "model": "X"})
+    aug.add_entity(ir, "holding", "code", address=1, reference=362,
+                   ha={"platform": "sensor", "name": "Code"})
+    aug.add_entity(ir, "holding", "model", address=2, type="string", count=4,
+                   reference=["PM5110", "5111"], ha={"platform": "sensor", "name": "Model"})
+    text = aug.emit(ir)
+    assert "    reference: 362\n" in text
+    assert '    reference: [PM5110, "5111"]\n' in text  # a text of digits stays a text
+    device = parse_device(yaml.safe_load(text), "t.yaml")
+    assert [e.reference for e in device.entities] == [(362,), ("PM5110", "5111")]
+
+
 def test_none_spec_is_noop():
     ir = _ir()
     assert aug.apply(ir, None) is ir

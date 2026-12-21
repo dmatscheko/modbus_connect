@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import copy
 import re
+import textwrap
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
@@ -72,6 +73,10 @@ class Conversion:
     status: str | None = None
     revision: int | None = None
     description: str | None = None
+    # What the source says about itself, for the header of the saved file: the
+    # documents it was made from, one line each, and its author's notes.
+    documents: list[str] = field(default_factory=list)
+    source_notes: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -168,6 +173,12 @@ def file_header(
         f"Do NOT move it into {BUNDLED_DIR}",
         "- that folder is replaced on every update, and the file would be deleted.",
     ]
+    if conversion.documents:
+        lines += ["", "Documents the source was made from:"]
+        lines += _bullets(conversion.documents)
+    if conversion.source_notes:
+        lines += ["", "Notes of the source:"]
+        lines += _bullets(conversion.source_notes)
     if conversion.notes:
         lines += ["", "Notes of the converter:"]
         lines += [f"  - {note}" for note in conversion.notes]
@@ -175,6 +186,18 @@ def file_header(
         lines += ["", "Rules that matched nothing (the source has changed since they were written):"]
         lines += [f"  - {rule}" for rule in built.unmatched]
     return "\n".join(lines)
+
+
+def _bullets(items: list[str]) -> list[str]:
+    """Text of a source as a list in the header: one item each, on one line or
+    wrapped. A long word (a link) stays whole."""
+    lines: list[str] = []
+    for item in items:
+        lines += textwrap.wrap(
+            one_line(item), width=86, initial_indent="  - ", subsequent_indent="    ",
+            break_long_words=False, break_on_hyphens=False,
+        )
+    return lines
 
 
 def find_slug(importer: Importer, source: str, sources: augment.Sources | None = None) -> str | None:

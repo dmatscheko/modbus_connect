@@ -9,7 +9,9 @@ from custom_components.modbus_connect.codec import (
     CodecError,
     NotWritableError,
     decode,
+    decode_raw,
     encode,
+    matches_reference,
 )
 from custom_components.modbus_connect.models import EntityDef
 
@@ -463,3 +465,36 @@ def test_bool_payload_on_register_means_1_0():
     defn = e(platform="switch", on_value=True, off_value=False)
     assert encode(defn, True) == [1]
     assert encode(defn, False) == [0]
+
+
+# --- reference values -------------------------------------------------------
+
+
+def test_decode_raw_stops_before_map_scaling_and_filters():
+    scaled = e(type="int16", multiplier=0.1, offset=5, invalid_values=frozenset({0x7FFF}))
+    assert decode(scaled, [100]) == 15
+    assert decode_raw(scaled, [100]) == 100
+    assert decode(scaled, [0x7FFF]) is None
+    assert decode_raw(scaled, [0x7FFF]) == 0x7FFF  # a filtered value is still what is there
+    mapped = e(type="uint16", value_map={1: "On"})
+    assert decode_raw(mapped, [7]) == 7  # not in the map, and still a value
+    assert decode_raw(e(type="uint16", mask=0xFF00), [0x1234]) == 0x12  # the field, not the word
+    assert decode_raw(e(type="uint32", swap="word"), [0x0002, 0x0001]) == 0x00010002
+    assert decode_raw(e(type="string", count=2), [0x4142, 0x4300]) == "ABC"
+    assert decode_raw(e(table="coil"), [True]) is True
+
+
+def test_matches_reference():
+    code = e(type="uint16", reference=(0x016A, 0x016B))
+    assert matches_reference(code, 0x016B)
+    assert not matches_reference(code, 0)
+    name = e(type="string", count=4, reference=("PM5110",))
+    assert matches_reference(name, " pm5110 ")  # without case and surrounding spaces
+    assert not matches_reference(name, "PM5111")
+    single = e(type="float32", reference=(0.1,))
+    assert matches_reference(single, decode_raw(single, [0x3DCC, 0xCCCD]))  # 0.1 as a float32
+    assert not matches_reference(single, 0.2)
+    assert not matches_reference(e(type="float32", reference=(1e300,)), 1.0)  # cannot be held
+    assert matches_reference(e(table="coil", reference=(True,)), True)
+    assert not matches_reference(e(table="coil", reference=(True,)), False)
+    assert not matches_reference(e(type="uint16"), 5)  # nothing is known

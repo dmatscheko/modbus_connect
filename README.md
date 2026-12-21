@@ -111,7 +111,9 @@ Add integration → Modbus Connect**, or click
    where the device definition states them.
 
 Before the entry is created, the integration reads from the device once, so a
-wrong address or Modbus device ID is reported in the dialog.
+wrong address or Modbus device ID is reported in the dialog. Where the device
+definition knows what a register of the right model holds, that is checked
+too, and a device that does not match is reported before it is set up.
 
 <p align="center">
   <img src="docs/img/add_device_dialog.png" alt="The add-device dialog: pick a device definition from the bundled and user files, then name the device" width="800">

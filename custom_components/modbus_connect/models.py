@@ -200,6 +200,11 @@ class EntityDef:
     # device's "not implemented" / "sensor fault" markers (0xFFFF, -32768, …).
     # The entity's state is then unknown instead of a bogus number.
     invalid_values: frozenset[int] = frozenset()
+    # Raw values (after mask, before map/multiplier/offset) a device this file
+    # fits is known to hold here: a model code, a manufacturer id. The setup
+    # dialog reads the register once and says so when the device holds
+    # something else. Empty: nothing is known.
+    reference: tuple[int | float | str | bool, ...] = ()
     max_change: float | None = None
     never_resets: bool = False
     # Per-entity poll cadence; overrides the device default, then clamped up by the

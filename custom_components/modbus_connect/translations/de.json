@@ -79,6 +79,10 @@
           "prefix": "Steht am Anfang aller Entitäts-IDs dieses Geräts, z. B. `sensor.[präfix]_[entität]`. Leer lassen, damit Home Assistant die Entitäts-IDs aus dem Gerätenamen ableitet."
         }
       },
+      "device_check": {
+        "title": "Das Gerät passt nicht zur Gerätedatei",
+        "description": "{device} hat geantwortet, enthält aber andere Werte, als die Gerätedatei von einem Gerät erwartet, für das sie geschrieben wurde:\n\n{mismatches}\n\nMeist ist die Datei für ein anderes Modell, oder das Gerät hat eine Firmware, die die Datei nicht kennt. Dann können auch andere Werte falsch sein, und ein Schreibvorgang kann eine andere Einstellung ändern als die, die er nennt.\n\nMit Absenden wird das Gerät trotzdem eingerichtet. Schließe diesen Dialog, um hier abzubrechen."
+      },
       "connection": {
         "title": "Modbus-Gateway",
         "description": "Verbinde {device} über sein Modbus-TCP-Gateway (oder direkt, wenn das Gerät selbst Modbus TCP spricht).",

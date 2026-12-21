@@ -296,6 +296,7 @@ Every entity is a key under one of the four table sections. Besides the
 | [Converting the value](#converting-the-value) | `multiplier`, `offset`, `map`, `flags`, `mask`, `sum_scale`, `on_value`, `off_value` |
 | [Writing](#writing) | `write_value`, `read_register`, `read_modify_write`, `static_value`, `optimistic_default`, `write_multiple`, `confirm_delay`, `write_always` |
 | [Filtering and polling](#filtering-and-polling) | `invalid_values`, `max_change`, `never_resets`, `rectify_time`, `scan_interval` |
+| [Checking the device](#checking-the-device) | `reference` |
 | [Visibility](#visibility) | `duplicate_as_sensor`, `internal`, `groups` |
 
 ### Address and type
@@ -432,6 +433,36 @@ so the slot stays usable.
 
 **`scan_interval`** — Per-entity poll interval in seconds, overriding the
 device default. Still raised to `min_scan_interval` if that is longer.
+
+### Checking the device
+
+**`reference`** — The value a device this file was written for is known to
+hold in this register: a model code, a manufacturer ID, a fixed protocol
+identifier. One value, or a list when several are right (the codes of all
+models the file covers).
+
+```yaml
+holding:
+  type_code:
+    address: 11
+    reference: [0x016A, 0x016B]
+    ha: {platform: sensor, name: Type code, entity_category: diagnostic}
+```
+
+When a device is set up or its entry is changed, the dialog reads these
+registers once. If one holds something else, the dialog names the register,
+what the file expects and what the device holds, and asks whether to go on.
+That points to a file for another model, a firmware the file does not know, or
+a wrong address or byte order. A register that cannot be read says nothing,
+and neither does a match prove that the rest of the file is right. At most
+four references of a file are read.
+
+The value is the **raw** one: decoded by `type`, `swap` and `mask`, before
+`map`, `multiplier` and `offset`. Its kind follows the register: an integer, a
+number for a float type, a text for a `string` (compared without case and
+surrounding spaces), `true` or `false` in `coil` and `discrete`. It is valid on
+`internal` registers too, but not on a `time` or `sum_scale` entity, and not on
+a register that is not read.
 
 ### Visibility
 

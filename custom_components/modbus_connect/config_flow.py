@@ -4,6 +4,7 @@ from __future__ import annotations
 
 # voluptuous's API-compatible successor, which Home Assistant types its flow
 # schemas against since 2026.10.
+import logging
 import re
 from typing import Any
 
@@ -26,6 +27,7 @@ from homeassistant.helpers.selector import (
     SelectSelectorMode,
 )
 
+from . import codec
 from .client import (
     DEFAULT_BAUDRATE,
     DEFAULT_BYTESIZE,
@@ -35,6 +37,8 @@ from .client import (
     async_probe_device,
     async_probe_serial,
     async_probe_serial_device,
+    async_read_device,
+    async_read_serial_device,
 )
 from .const import (
     BAUDRATE_OPTIONS,
@@ -79,6 +83,8 @@ from .importers.library import (
 from .loader import async_list_devices, async_load_device
 from .models import DeviceDef, Span
 from .schema import DeviceSchemaError
+
+_LOGGER = logging.getLogger(__name__)
 
 # The device picker's extra choices that import a device instead of naming a
 # file (no device file is called like these: their names end in .yaml): one per
@@ -162,6 +168,16 @@ def _file_connection(device: DeviceDef) -> dict[str, Any]:
         if value is not None:
             out[target] = value
     return out
+
+
+# The most registers with a reference that are read when a device is set up.
+_MAX_REFERENCE_READS = 4
+# One register that holds something else than its reference, as a line of the
+# dialog, in the languages the integration ships.
+_MISMATCH_LINE = {
+    "en": "- {name} ({table} {address}): expected {expected}, found {found}",
+    "de": "- {name} ({table} {address}): erwartet {expected}, gefunden {found}",
+}
 
 
 # What a device file's device.connection.protocol says about the device's own
@@ -331,6 +347,9 @@ class ModbusConnectConfigFlow(ConfigFlow, domain=DOMAIN):
         self._filename: str = ""
         self._name: str = ""
         self._device: DeviceDef | None = None
+        # A connection that was validated, and what the device check found on it.
+        self._checked: tuple[dict[str, Any], ConfigEntry | None] = ({}, None)
+        self._mismatches: list[str] = []
         self._devices: dict[str, tuple[str, str, bool]] | None = None
         self._load_errors: dict[str, str] = {}
         # An import (setup only): the source, its list, the chosen vendor, and
@@ -430,11 +449,11 @@ class ModbusConnectConfigFlow(ConfigFlow, domain=DOMAIN):
             validate = self._validate_serial if serial else self._validate_connection
             error = await validate(user_input)
             if error is None:
-                if entry is None:
-                    return self.async_create_entry(
-                        title=self._title, data=self._entry_data(user_input)
-                    )
-                return self._finish_reconfigure(entry, user_input)
+                self._checked = (user_input, entry)
+                self._mismatches = await self._check_device(user_input, serial)
+                if self._mismatches:
+                    return await self.async_step_device_check()
+                return self._finish(user_input, entry)
             errors["base"] = error
         defaults = user_input or self._connection_defaults(entry)
         if serial:
@@ -447,6 +466,87 @@ class ModbusConnectConfigFlow(ConfigFlow, domain=DOMAIN):
             data_schema=schema,
             description_placeholders={"device": self._title},
             errors=errors,
+        )
+
+    def _finish(self, connection: dict[str, Any], entry: ConfigEntry | None) -> ConfigFlowResult:
+        """Create the entry, or on reconfigure update it."""
+        if entry is None:
+            return self.async_create_entry(title=self._title, data=self._entry_data(connection))
+        return self._finish_reconfigure(entry, connection)
+
+    async def _check_device(self, connection: dict[str, Any], serial: bool) -> list[str]:
+        """Read the registers the device file gives a ``reference`` for, and
+        name each that holds something else: one line per register, ready for
+        the dialog. A register that cannot be read says nothing."""
+        assert self._device is not None
+        known = [e for e in self._device.entities if e.reference][:_MAX_REFERENCE_READS]
+        if not known:
+            return []
+        spans = [e.span for e in known]
+        if serial:
+            values = await async_read_serial_device(
+                connection[CONF_SERIAL_PORT],
+                connection[CONF_SLAVE_ID],
+                spans,
+                baudrate=connection[CONF_BAUDRATE],
+                bytesize=connection[CONF_BYTESIZE],
+                parity=connection[CONF_PARITY],
+                stopbits=connection[CONF_STOPBITS],
+            )
+        else:
+            values = await async_read_device(
+                connection[CONF_HOST],
+                connection[CONF_PORT],
+                connection[CONF_SLAVE_ID],
+                spans,
+                framer=connection.get(CONF_FRAMER, FRAMER_SOCKET),
+            )
+        language = self.hass.config.language.split("-")[0].lower()
+        line = _MISMATCH_LINE.get(language, _MISMATCH_LINE["en"])
+        lines = []
+        for entity, raw in zip(known, values, strict=True):
+            found = None if raw is None else codec.decode_raw(entity, raw)
+            if found is None or codec.matches_reference(entity, found):
+                continue
+            _LOGGER.warning(
+                "%s: %s@%s holds %r, the device file expects %r",
+                self._filename, entity.table, entity.address, found, entity.reference,
+            )
+            lines.append(
+                line.format(
+                    name=self._plain(str(entity.ha.get("name") or entity.key)),
+                    table=entity.table,
+                    address=entity.address,
+                    expected=" / ".join(self._shown(v) for v in entity.reference[:6])
+                    + (" / …" if len(entity.reference) > 6 else ""),
+                    found=self._shown(found),
+                )
+            )
+        return lines
+
+    def _shown(self, value: object) -> str:
+        """A raw register value for the dialog: an integer also in hex, text of
+        the device or the file as plain text."""
+        if isinstance(value, str):
+            return self._plain(value)
+        if isinstance(value, int) and not isinstance(value, bool) and value > 9:
+            return f"{value} (0x{value:X})"
+        return str(value)
+
+    async def async_step_device_check(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """The device answered, but not with what the device file expects of a
+        device it fits. The user is told, and decides."""
+        if user_input is not None:
+            return self._finish(*self._checked)
+        return self.async_show_form(
+            step_id="device_check",
+            data_schema=vol.Schema({}),
+            description_placeholders={
+                "device": self._title,
+                "mismatches": "\n".join(self._mismatches),
+            },
         )
 
     def _entry_data(self, connection: dict[str, Any]) -> dict[str, Any]:

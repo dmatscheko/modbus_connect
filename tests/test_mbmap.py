@@ -826,3 +826,107 @@ def test_a_paragraph_in_the_name_field_is_shortened():
     assert names[1].endswith("… (2)")
     assert conversion.notes[0].startswith("2 x has a name longer than 120 characters: shortened")
     assert not conversion.problems[0].skipped
+
+
+# --- reference values and the model register --------------------------------
+
+
+def _references(registers, **top):
+    _, device = convert(registers, **top)
+    return {e.key: e.reference for e in device.entities if e.reference}
+
+
+def test_reference_values_become_raw_references():
+    found = _references([
+        {"name": "Code", "area": "holding", "address": 0, "type": "uint16", "reference": "0x016A"},
+        {"name": "Prefix", "area": "holding", "address": 1, "type": "uint32", "reference": 65538},
+        {"name": "Name", "area": "holding", "address": 3, "type": "string", "length": 4,
+         "reference": "ACME"},
+        {"name": "Gain", "area": "input", "address": 0, "type": "float32", "reference": 1.5},
+        {"name": "Flag", "area": "discrete", "address": 0, "type": "bool", "reference": True},
+        {"name": "Scaled", "area": "holding", "address": 9, "type": "int16", "scale": 0.1,
+         "reference": 230},  # the raw value: the scale is not applied to it
+        {"name": "Plain", "area": "holding", "address": 10, "type": "uint16"},
+    ])
+    assert found == {
+        "code": (0x016A,), "prefix": (65538,), "name": ("ACME",), "gain": (1.5,),
+        "flag": (True,), "scaled": (230,),
+    }
+
+
+def test_a_reference_that_does_not_fit_the_type_is_left_out():
+    assert _references([
+        {"name": "A", "area": "holding", "address": 0, "type": "uint16", "reference": "abc"},
+        {"name": "B", "area": "holding", "address": 1, "type": "uint16", "reference": True},
+        {"name": "C", "area": "holding", "address": 2, "type": "string", "length": 2, "reference": 5},
+        {"name": "D", "area": "coil", "address": 0, "type": "bool", "reference": 1},
+    ]) == {}
+
+
+def test_model_register_with_an_enum_gets_the_codes_of_the_maps_models():
+    register = {"name": "Type", "area": "holding", "address": 0, "type": "uint16", "role": "model",
+                "enum": {"9331": "Island 3.0M-12", "9332": "Island 4.4M-12", "1": "Other"}}
+    # a label may say more than the model's name
+    assert _references([register], models=["Island 3.0M", "island 4.4m"]) == {"type": (9331, 9332)}
+    assert _references([register], models=["Unrelated"]) == {}
+    assert _references([register]) == {}  # no models: `model` is a name for people
+
+
+def test_model_register_as_text_or_number():
+    text = {"name": "Model", "area": "holding", "address": 0, "type": "string", "length": 4,
+            "role": "model"}
+    assert _references([text], models=["PM5110", "PM5111"]) == {"model": ("PM5110", "PM5111")}
+    number = {"name": "Model", "area": "holding", "address": 0, "type": "uint16", "role": "model"}
+    assert _references([number], models=["5110", "0x1400", "PM5"]) == {"model": (5110, 0x1400)}
+    real = {"name": "Model", "area": "input", "address": 0, "type": "float32", "role": "model"}
+    assert _references([real], models=["5110"]) == {}
+
+
+def test_reference_and_model_codes_are_joined_without_repeating():
+    register = {"name": "Type", "area": "holding", "address": 0, "type": "uint16", "role": "model",
+                "reference": 7, "enum": {"7": "EM-100", "8": "EM-110"}}
+    assert _references([register], models=["EM-100", "EM-110"]) == {"type": (7, 8)}
+
+
+def test_a_write_only_register_gets_no_reference():
+    conversion, _ = convert([
+        {"name": "Reset", "area": "coil", "address": 0, "type": "bool", "access": "W",
+         "reference": True},
+        {"name": "A", "area": "holding", "address": 0, "type": "uint16"},
+    ])
+    assert "reference" not in conversion.data["coil"]["reset"]
+
+
+def test_the_maps_documents_and_notes_are_in_the_header():
+    conversion, _ = convert(
+        [{"name": "A", "area": "holding", "address": 0, "type": "uint16"}],
+        source="Manual 1.3, chapter 4",
+        sources=[
+            {"title": "Protocol", "version": "1.3", "date": "2024-02",
+             "url": "https://example.com/p.pdf", "note": "tables 4.1-4.24"},
+            {"title": "Other", "url": "javascript:alert(1)"},
+            {"version": "no title"},
+            "not an object",
+        ],
+        notes=["Checked on a device.", 5, "x" * 200 + " tail", "two\nlines"],
+    )
+    assert conversion.documents == [
+        "Manual 1.3, chapter 4",
+        "Protocol, version 1.3, 2024-02: https://example.com/p.pdf (tables 4.1-4.24)",
+        "Other",  # only an http(s) link is kept
+    ]
+    assert conversion.source_notes == ["Checked on a device.", "x" * 200 + " tail", "two lines"]
+    text = render(conversion)
+    header = text.split("\ndevice:")[0]
+    assert "# Documents the source was made from:\n#   - Manual 1.3, chapter 4\n" in header
+    assert "# Notes of the source:\n#   - Checked on a device.\n" in header
+    assert f"#   - {'x' * 200}\n#     tail\n" in header  # wrapped, a long word kept whole
+    assert "#   - two lines\n" in header
+    assert all(line.startswith("#") for line in header.strip().split("\n")[1:] if line)
+
+
+def test_a_map_without_documents_or_notes_has_no_such_header_part():
+    conversion, _ = convert([{"name": "A", "area": "holding", "address": 0, "type": "uint16"}])
+    text = render(conversion)
+    assert "Documents the source" not in text
+    assert "Notes of the source" not in text

@@ -79,6 +79,10 @@
           "prefix": "Used at the start of all entity IDs of this device, e.g. `sensor.[prefix]_[entity]`. Leave empty to let Home Assistant derive entity IDs from the device name."
         }
       },
+      "device_check": {
+        "title": "The device does not match the device file",
+        "description": "{device} answered, but it holds other values than the device file expects of a device it was written for:\n\n{mismatches}\n\nUsually the file is for another model, or the device has a firmware the file does not know. Then other values may be wrong too, and a write may change another setting than the one it names.\n\nSubmit to set the device up all the same. Close this dialog to stop here."
+      },
       "connection": {
         "title": "Modbus gateway",
         "description": "Connect {device} through its Modbus TCP gateway (or directly, if the device speaks Modbus TCP itself).",

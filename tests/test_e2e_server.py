@@ -24,6 +24,7 @@ from custom_components.modbus_connect.client import (
     WriteError,
     async_probe,
     async_probe_device,
+    async_read_device,
 )
 from custom_components.modbus_connect.models import Span
 from custom_components.modbus_connect.planner import plan_blocks
@@ -394,3 +395,23 @@ async def test_writes_and_errors(modbus_server):
                 await client.write_coil(1, ERROR_ZONE, True)
     finally:
         client.release("e2e-writes")
+
+
+async def test_read_device_returns_values_and_none_for_a_failed_read(modbus_server):
+    port, requests = modbus_server
+    spans = [Span("holding", 0, 2), Span("holding", ERROR_ZONE, 1), Span("coil", 3, 5),
+             Span("input", 7, 1)]
+    values = await async_read_device("127.0.0.1", port, 1, spans)
+    assert values == [[0, 0], None, [False] * 5, [0]]  # bits are cut to what was asked
+    assert [(fc, addr) for fc, addr, _ in requests] == [(3, 0), (3, ERROR_ZONE), (1, 3), (4, 7)]
+
+
+async def test_read_device_without_a_connection_or_an_answer(rtu_server, socket_enabled):
+    closed = await asyncio.start_server(lambda r, w: None, "127.0.0.1", 0)
+    free_port = closed.sockets[0].getsockname()[1]
+    closed.close()
+    await closed.wait_closed()
+    spans = [Span("holding", 0, 1), Span("holding", 1, 1)]
+    assert await async_read_device("127.0.0.1", free_port, 1, spans, timeout=1.0) == [None, None]
+    port, _ = rtu_server  # connects, and never answers a socket-framed request
+    assert await async_read_device("127.0.0.1", port, 1, spans, timeout=0.3) == [None, None]

@@ -191,6 +191,9 @@ device in the setup dialog; only the built file is.
 | `sentinels` | `invalid_values` |
 | `scale_factor` | the value and the exponent register are read as `internal` registers, and a `template:` sensor multiplies them |
 | `role` `firmware` / `serial` | the firmware version and serial number on the device page |
+| `reference` | [`reference`](device_files.md#checking-the-device): the setup dialog reads the register and says so when the device holds something else |
+| `role` `model` with `models` | a `reference` on the model register: the codes or names that stand for one of the map's models. A map without `models` gets none |
+| `source`, `sources`, `notes` | comments at the top of the saved file: the documents the map was made from, with their links, and its author's notes |
 | `read_alone`, `read_group` | `device.split_before` |
 | `group` | an entity group |
 | `protocol`, `unit_id`, `port`, `baudrate`, `databits`, `parity`, `stopbits` | [`device.connection`](device_files.md#factory-connection-settings): `protocol`, `modbus_id`, `port`, `baudrate`, `bytesize`, `parity`, `stopbits` |
@@ -220,8 +223,8 @@ Converted, but not as the map says:
 - A register marked writable in a read-only area (`input`, `discrete`) is
   read-only.
 - A writable register with a `scale_factor` is read-only.
-- `identify`, `function_reads`, `parts`, `reference` and the firmware range of
-  the whole map are not used. A register with a firmware range of its own is
+- `identify`, `function_reads`, `parts` and the firmware range of the whole map
+  are not used. A register with a firmware range of its own is
   converted, with the range in its name.
 
 ## modbus_local_gateway: what to know
