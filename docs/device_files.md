@@ -478,7 +478,10 @@ The value is the **raw** one: decoded by `type`, `swap` and `mask`, before
 number for a float type, a text for a `string` (compared without case and
 surrounding spaces), `true` or `false` in `coil` and `discrete`. It is valid on
 `internal` registers too, but not on a `time` or `sum_scale` entity, and not on
-a register that is not read.
+a register that is not read. A value the register cannot hold is refused when
+the file is loaded, because it could never match: an integer outside the range
+of the `type` or of the `mask`, a text longer than the registers (2 characters
+each), a number too large for the float type.
 
 ### Visibility
 

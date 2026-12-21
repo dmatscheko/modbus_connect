@@ -43,6 +43,7 @@ import re
 from collections import Counter
 from typing import Any
 
+from ..models import fits_float, int_range
 from .augment import COMMENTS, DISABLED
 from .base import (
     CatalogEntry,
@@ -193,6 +194,10 @@ class MbmapError(ConvertError):
 # What is said about a register whose access the map's area cannot give it.
 _READ_ONLY_AREA = "is writable in the map but lies in a read-only area: read-only"
 _WRITE_ONLY = "can only be written, in an area that cannot be written"
+_NO_ROOM = (
+    "has a reference value the register cannot hold (too long or out of range): "
+    "the value is left out, so the device is not checked against it"
+)
 
 
 class _Skip(Exception):
@@ -518,6 +523,12 @@ class _Converter:
             values.append(given)
         if reg.get("role") == "model":
             values += [v for v in self._model_values(reg, entity, kind) if v not in values]
+        # A value the register cannot hold could never be found in it, and the
+        # device file would be refused for it: without it the map still loads.
+        fitting = [v for v in values if _fits(entity, kind, v)]
+        if len(fitting) < len(values):
+            self.note(_NO_ROOM, _text(reg.get("name")) or "register")
+        values = fitting
         if len(values) == 1:
             entity["reference"] = values[0]
         elif values:
@@ -1177,6 +1188,22 @@ def _reference_value(value: Any, kind: str) -> Any:
     if kind == "float":
         return value if isinstance(value, (int, float)) and math.isfinite(value) else None
     return parse_int(value)
+
+
+def _fits(entity: dict[str, Any], kind: str, value: Any) -> bool:
+    """Whether the register of ``entity`` can hold a reference value."""
+    typ = entity.get("type", "uint16")
+    if kind == "string":
+        return len(value.strip()) <= 2 * int(entity.get("count") or 1)
+    if kind == "float":
+        return fits_float(typ, value)
+    if kind == "int":
+        mask = entity.get("mask")
+        if isinstance(mask, int) and mask > 0:
+            return bool(0 <= value <= mask >> ((mask & -mask).bit_length() - 1))
+        lo, hi = int_range(typ)
+        return bool(lo <= value <= hi)
+    return True
 
 
 def _as_list(value: Any) -> list[Any]:

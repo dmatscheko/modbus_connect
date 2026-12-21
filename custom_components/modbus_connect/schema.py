@@ -67,6 +67,8 @@ from .models import (
     TemplateDef,
     WriteTarget,
     derive_name,
+    fits_float,
+    int_range,
 )
 
 DESCRIPTION_CLASSES: dict[str, type[EntityDescription]] = {
@@ -822,7 +824,9 @@ def _parse_entity(ctx: _Ctx, key: str, raw: Any, table: str) -> EntityDef:
         rectify_time=rectify_time,
         read_modify_write=read_modify_write,
         invalid_values=invalid_values,
-        reference=_parse_reference(ctx, raw.get("reference"), table, typ, sum_scale),
+        reference=_parse_reference(
+            ctx, raw.get("reference"), table, typ, sum_scale, mask=mask, count=count
+        ),
         max_change=max_change,
         never_resets=_bool(ctx, raw, "never_resets"),
         scan_interval=scan_interval,
@@ -985,8 +989,7 @@ def _parse_invalid_values(
         raise ctx.fail("'invalid_values' needs a plain integer type (no float, string, bit table or sum_scale)")
     if not isinstance(raw, list) or not raw:
         raise ctx.fail("'invalid_values' must be a non-empty list of integers")
-    bits = TYPE_BITS[typ]
-    lo, hi = (-(1 << (bits - 1)), (1 << (bits - 1)) - 1) if typ in SIGNED_TYPES else (0, (1 << bits) - 1)
+    lo, hi = int_range(typ)
     for value in raw:
         if isinstance(value, bool) or not isinstance(value, int):
             raise ctx.fail(f"'invalid_values' entries must be integers, got {value!r}")
@@ -996,10 +999,12 @@ def _parse_invalid_values(
 
 
 def _parse_reference(
-    ctx: _Ctx, raw: Any, table: str, typ: str, sum_scale: tuple[float, ...] | None
+    ctx: _Ctx, raw: Any, table: str, typ: str, sum_scale: tuple[float, ...] | None,
+    *, mask: int | None, count: int,
 ) -> tuple[int | float | str | bool, ...]:
     """The raw value, or the list of raw values, a fitting device holds in this
-    register (see EntityDef.reference)."""
+    register (see EntityDef.reference). A value the register cannot hold is
+    refused: it could never match."""
     if raw is None:
         return ()
     values = raw if isinstance(raw, list) else [raw]
@@ -1018,6 +1023,21 @@ def _parse_reference(
     for value in values:
         if not _is_reference(value, kind):
             raise ctx.fail(f"'reference' must be {kind} for this register, got {value!r}")
+        if kind == "an integer":
+            if mask is not None:
+                lo, hi, what = 0, mask >> ((mask & -mask).bit_length() - 1), f"mask {mask:#x}"
+            else:
+                lo, hi = int_range(typ)
+                what = typ
+            if not lo <= value <= hi:
+                raise ctx.fail(f"'reference' value {value} does not fit {what} ({lo}..{hi})")
+        elif kind == "a text" and len(value.strip()) > 2 * count:
+            raise ctx.fail(
+                f"'reference' text {value!r} is longer than the {2 * count} characters "
+                f"of {count} register(s)"
+            )
+        elif kind == "a number" and not fits_float(typ, value):
+            raise ctx.fail(f"'reference' value {value} is out of range for {typ}")
     return tuple(values)
 
 

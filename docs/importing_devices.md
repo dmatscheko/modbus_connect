@@ -202,7 +202,7 @@ device in the setup dialog; only the built file is.
 | `scale_factor` | the value and the exponent register are read as `internal` registers, and a `template:` sensor multiplies them. A writable one becomes a template `number` that reads the exponent again and divides by it before it writes |
 | a write-only bit or bit field inside a register | not an entity: it is in the file [as a comment under a warning](#mbmap-write-only-bit-fields) |
 | `role` `firmware` / `serial` | the firmware version and serial number on the device page |
-| `reference` | [`reference`](device_files.md#checking-the-device): the setup dialog reads the register and says so when the device holds something else |
+| `reference` | [`reference`](device_files.md#checking-the-device): the setup dialog reads the register and says so when the device holds something else. A value the register cannot hold (a text longer than the register, a number outside its type) is left out; `--check --changed` lists it |
 | `role` `model` with `models` | a `reference` on the model register: the codes or names that stand for one of the map's models. A map without `models` gets none |
 | `source`, `sources`, `notes` | comments at the top of the saved file: the documents the map was made from, with their links, and its author's notes |
 | `read_alone`, `read_group` | `device.split_before` |

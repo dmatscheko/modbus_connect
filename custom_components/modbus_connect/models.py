@@ -6,6 +6,8 @@ the block planner, and the converter can be used and tested standalone.
 
 from __future__ import annotations
 
+import math
+import struct
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -104,6 +106,23 @@ def base_language(language: str) -> str:
     """The language of a locale, as the tables of built-in texts are keyed
     (``de-AT`` -> ``de``)."""
     return language.split("-")[0].lower()
+
+
+def int_range(typ: str) -> tuple[int, int]:
+    """The lowest and highest value of an integer type."""
+    bits = TYPE_BITS[typ]
+    if typ in SIGNED_TYPES:
+        return -(1 << (bits - 1)), (1 << (bits - 1)) - 1
+    return 0, (1 << bits) - 1
+
+
+def fits_float(typ: str, value: float) -> bool:
+    """Whether a float type can hold the number (as a finite value)."""
+    fmt = {"float16": ">e", "float32": ">f", "float64": ">d"}[typ]
+    try:
+        return math.isfinite(struct.unpack(fmt, struct.pack(fmt, value))[0])
+    except (OverflowError, struct.error):
+        return False
 
 
 def derive_name(key: str) -> str:

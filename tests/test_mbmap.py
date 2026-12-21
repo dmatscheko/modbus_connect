@@ -959,6 +959,26 @@ def test_a_reference_that_does_not_fit_the_type_is_left_out():
     ]) == {}
 
 
+def test_a_reference_the_register_cannot_hold_is_left_out_with_a_note():
+    registers = [
+        # the map's model name in a register of 10 characters
+        {"name": "Model", "area": "holding", "address": 0, "type": "string", "length": 5,
+         "role": "model"},
+        {"name": "Code", "area": "holding", "address": 10, "type": "uint16", "reference": 70000},
+        {"name": "Signed", "area": "holding", "address": 11, "type": "int16", "reference": -40000},
+        {"name": "Gain", "area": "holding", "address": 12, "type": "float32", "reference": 1e40},
+        {"name": "Fits", "area": "holding", "address": 14, "type": "int16", "reference": -5},
+    ]
+    conversion, device = convert(registers, models=["PowerScout 3 Plus", "PS3"])
+    # the long name is left out, the short one of the same register stays
+    assert {e.key: e.reference for e in device.entities if e.reference} == {
+        "model": ("PS3",), "fits": (-5,),
+    }
+    noted = [p.register for p in conversion.problems if "cannot hold" in p.reason]
+    assert noted == ["Model", "Code", "Signed", "Gain"]
+    assert not any(p.skipped for p in conversion.problems)  # the registers themselves stay
+
+
 def test_model_register_with_an_enum_gets_the_codes_of_the_maps_models():
     register = {"name": "Type", "area": "holding", "address": 0, "type": "uint16", "role": "model",
                 "enum": {"9331": "Island 3.0M-12", "9332": "Island 4.4M-12", "1": "Other"}}
