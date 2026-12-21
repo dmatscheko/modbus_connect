@@ -127,3 +127,107 @@ async def test_serial_and_tcp_clients_are_distinct():
     finally:
         tcp.release("e-tcp")
         ser.release("e-ser")
+
+
+async def test_serial_checks_go_through_the_port_a_loaded_entry_holds(monkeypatch):
+    # a serial port opens once: the dialog must not open it a second time
+    from custom_components.modbus_connect import client as client_module
+    from custom_components.modbus_connect.client import (
+        ReadError,
+        async_probe_serial,
+        async_probe_serial_device,
+        async_read_serial_device,
+    )
+    from custom_components.modbus_connect.models import Span
+
+    def no_second_handle(*args, **kwargs):
+        raise AssertionError("the port was opened a second time")
+
+    shared = ModbusBlockClient.acquire_serial("/dev/ttyTEST8", "e1")
+    monkeypatch.setattr(client_module, "_serial_client", no_second_handle)
+    answers = {0: [7], 1: ReadError("refused"), 2: ReadError("silent", no_answer=True)}
+
+    async def connected() -> bool:
+        return True
+
+    async def read_block(device_id, span):
+        answer = answers[span.start]
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(shared, "ensure_connected", connected)
+    monkeypatch.setattr(shared, "read_block", read_block)
+    try:
+        assert await async_probe_serial("/dev/ttyTEST8") is True
+        probe = async_probe_serial_device
+        assert await probe("/dev/ttyTEST8", 2, Span("holding", 0, 1)) is None
+        assert await probe("/dev/ttyTEST8", 2, Span("holding", 1, 1)) is None  # an answer
+        assert await probe("/dev/ttyTEST8", 2, Span("holding", 2, 1)) == "device_no_answer"
+        spans = [Span("holding", 0, 1), Span("holding", 1, 1)]
+        assert await async_read_serial_device("/dev/ttyTEST8", 2, spans) == [[7], None]
+
+        async def down() -> bool:
+            return False
+
+        monkeypatch.setattr(shared, "ensure_connected", down)
+        assert await async_probe_serial("/dev/ttyTEST8") is False
+        assert await probe("/dev/ttyTEST8", 2, Span("holding", 0, 1)) == "cannot_connect"
+        assert await async_read_serial_device("/dev/ttyTEST8", 2, spans) == [None, None]
+    finally:
+        shared.release("e1")
+
+
+async def test_serial_checks_use_the_settings_that_were_entered(monkeypatch):
+    """Other line settings than a loaded entry's are tried on the port itself,
+    which that entry's connection leaves free for as long."""
+    from unittest.mock import AsyncMock, MagicMock
+
+    from custom_components.modbus_connect import client as client_module
+    from custom_components.modbus_connect.client import (
+        async_probe_serial,
+        async_probe_serial_device,
+        async_read_serial_device,
+    )
+    from custom_components.modbus_connect.models import Span
+
+    is_open: list[int] = []  # the baud rates the port is open with
+
+    def serial_client(port, baudrate, *args):
+        inner = MagicMock(connected=False)
+
+        async def connect() -> bool:
+            assert not is_open, "the port was opened a second time"
+            is_open.append(baudrate)
+            inner.connected = True
+            return True
+
+        def close() -> None:
+            if inner.connected:
+                is_open.remove(baudrate)
+            inner.connected = False
+
+        async def read(**kwargs):
+            if baudrate != 19200:  # what the device speaks
+                raise TimeoutError
+            return MagicMock(isError=lambda: False, registers=[7])
+
+        inner.connect, inner.close = connect, close
+        inner.read_holding_registers = AsyncMock(side_effect=read)
+        return inner
+
+    monkeypatch.setattr(client_module, "_serial_client", serial_client)
+    port, span = "/dev/ttyTEST9", Span("holding", 0, 1)
+    loaded = ModbusBlockClient.acquire_serial(port, "e1", baudrate=9600)
+    try:
+        assert await loaded.ensure_connected()
+        assert await async_probe_serial_device(port, 1, span) == "device_no_answer"
+        assert is_open == [9600]  # the same settings: over the open connection
+        assert await async_probe_serial_device(port, 1, span, baudrate=19200) is None
+        assert await async_read_serial_device(port, 1, [span], baudrate=19200) == [[7]]
+        assert await async_probe_serial(port, baudrate=19200) is True
+        assert is_open == []
+        assert await loaded.ensure_connected()  # and it comes back with its own
+        assert is_open == [9600]
+    finally:
+        loaded.release("e1")

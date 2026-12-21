@@ -37,6 +37,12 @@ The integration polls. Each cycle it
 3. executes them over one shared connection per gateway or serial port,
 4. decodes all values from the result.
 
+There is one connection per gateway or serial port, whatever the number of
+devices behind it. A lost connection is reopened by the next refresh or write,
+once. The setup dialog uses that connection too when it checks a device on a
+gateway or port that is already in use, so a second device can be added to a
+bus while the first one is running.
+
 Blocks never exceed the device's `max_register_read` or the Modbus protocol
 limit of 125 registers. With its bundled file, a Pichler LG350 with every
 group enabled goes from 184 requests per poll to 7.

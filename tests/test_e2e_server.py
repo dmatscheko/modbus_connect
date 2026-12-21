@@ -419,3 +419,98 @@ async def test_read_device_without_a_connection_or_an_answer(rtu_server, socket_
     assert await async_read_device("127.0.0.1", free_port, 1, spans, timeout=1.0) == [None, None]
     port, _ = rtu_server  # connects, and never answers a socket-framed request
     assert await async_read_device("127.0.0.1", port, 1, spans, timeout=0.3) == [None, None]
+
+
+# --- one connection per gateway ---------------------------------------------------
+
+
+@pytest.fixture
+async def single_client_server(socket_enabled: None):
+    """A gateway that serves one client: a second connection is closed at once.
+    Yields the port, the list of accepted connections and a function that
+    drops the client."""
+    accepted: list[asyncio.StreamWriter] = []
+
+    async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        busy = any(not w.is_closing() for w in accepted)
+        accepted.append(writer)
+        if busy:
+            writer.close()
+            return
+        try:
+            while True:
+                tid, pid, length, uid = struct.unpack(">HHHB", await reader.readexactly(7))
+                pdu = await reader.readexactly(length - 1)
+                fc, addr, count = struct.unpack(">BHH", pdu[:5])
+                if addr >= GATEWAY_ZONE:
+                    payload = bytes([fc | 0x80, 11])
+                elif addr >= ERROR_ZONE:
+                    payload = bytes([fc | 0x80, 2])
+                else:
+                    payload = bytes([fc, count * 2]) + bytes(count * 2)
+                writer.write(struct.pack(">HHHB", tid, pid, len(payload) + 1, uid) + payload)
+                await writer.drain()
+        except (asyncio.IncompleteReadError, ConnectionResetError):
+            pass
+        finally:
+            writer.close()
+
+    def drop() -> None:
+        for writer in accepted:
+            writer.close()
+
+    server = await asyncio.start_server(handle, "127.0.0.1", 0)
+    yield server.sockets[0].getsockname()[1], accepted, drop
+    drop()
+    server.close()
+    await server.wait_closed()
+
+
+async def test_a_lost_connection_is_reopened_once(single_client_server):
+    port, accepted, drop = single_client_server
+    client = ModbusBlockClient.acquire("127.0.0.1", port, "e2e-reconnect")
+    try:
+        assert await client.ensure_connected()
+        async with client.lock:
+            assert await client.read_block(1, Span("holding", 0, 2)) == [0, 0]
+        drop()
+        await asyncio.sleep(0.4)  # longer than pymodbus's own reconnect would wait
+        assert len(accepted) == 1  # nothing reconnects behind the integration's back
+
+        assert await client.ensure_connected()
+        await asyncio.sleep(0.4)
+        assert len(accepted) == 2  # one new connection, not two
+        async with client.lock:
+            assert await client.read_block(1, Span("holding", 0, 2)) == [0, 0]
+    finally:
+        client.release("e2e-reconnect")
+
+
+async def test_the_dialog_checks_a_device_through_the_connection_of_a_loaded_entry(
+    single_client_server,
+):
+    port, accepted, _drop = single_client_server
+    client = ModbusBlockClient.acquire("127.0.0.1", port, "e2e-shared")
+    try:
+        assert await client.ensure_connected()
+        # a second device behind the same gateway is added while the first one runs
+        assert await async_probe("127.0.0.1", port) is True
+        assert await async_probe_device("127.0.0.1", port, 2, Span("holding", 0, 1)) is None
+        assert (
+            await async_probe_device("127.0.0.1", port, 2, Span("holding", ERROR_ZONE, 1)) is None
+        )  # an error answer is an answer
+        assert (
+            await async_probe_device("127.0.0.1", port, 2, Span("holding", GATEWAY_ZONE, 1))
+            == "device_no_answer"
+        )
+        spans = [Span("holding", 0, 2), Span("holding", ERROR_ZONE, 1)]
+        assert await async_read_device("127.0.0.1", port, 2, spans) == [[0, 0], None]
+        assert len(accepted) == 1  # all of it over the one connection
+        # another framing cannot use it: that check opens its own connection
+        await async_probe_device(
+            "127.0.0.1", port, 2, Span("holding", 0, 1), framer="rtu", timeout=0.3
+        )
+        assert len(accepted) == 2
+    finally:
+        client.release("e2e-shared")
+    assert ModbusBlockClient.shared(f"127.0.0.1:{port}") is None

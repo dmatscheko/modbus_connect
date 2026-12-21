@@ -8,9 +8,10 @@ caching — this module only moves bytes and normalizes errors.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import time
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
 from typing import Any, ClassVar
 
 from pymodbus import FramerType
@@ -21,6 +22,12 @@ from pymodbus.pdu import ExceptionResponse
 from .models import BIT_TABLES, TABLE_COIL, TABLE_DISCRETE, TABLE_HOLDING, TABLE_INPUT, Span
 
 _LOGGER = logging.getLogger(__name__)
+
+# pymodbus reconnects on its own after a lost connection unless this delay is
+# 0. Every refresh and every write connects when needed (ensure_connected), and
+# the two together opened two connections after a drop - one too many for a
+# gateway that serves a single client. So the connection is opened here only.
+_NO_AUTO_RECONNECT = 0
 
 _ILLEGAL_FUNCTION = 1
 _ILLEGAL_DATA_ADDRESS = 2
@@ -79,6 +86,7 @@ def _serial_client(
         stopbits=stopbits,
         timeout=timeout,
         retries=retries,
+        reconnect_delay=_NO_AUTO_RECONNECT,
     )
 
 
@@ -111,7 +119,13 @@ async def _connects(client: _InnerClient) -> bool:
 
 async def async_probe(host: str, port: int, timeout: float = 5.0) -> bool:
     """Try to open a TCP connection to the gateway (config flow validation)."""
-    return await _connects(AsyncModbusTcpClient(host, port=port, timeout=timeout, retries=0))
+    if (shared := ModbusBlockClient.shared(f"{host}:{port}")) is not None:
+        return await shared.probe()
+    return await _connects(
+        AsyncModbusTcpClient(
+            host, port=port, timeout=timeout, retries=0, reconnect_delay=_NO_AUTO_RECONNECT
+        )
+    )
 
 
 # The gateway itself reports it could not reach the device: no route to it, or
@@ -160,8 +174,11 @@ async def async_probe_device(
     silent (wrong Modbus ID, or the serial side is down). The returned strings
     are the config flow's error keys.
     """
+    if (shared := ModbusBlockClient.shared(f"{host}:{port}", framer)) is not None:
+        return await shared.probe_read(device_id, span)
     client = AsyncModbusTcpClient(
-        host, port=port, framer=FramerType(framer), timeout=timeout, retries=1
+        host, port=port, framer=FramerType(framer), timeout=timeout, retries=1,
+        reconnect_delay=_NO_AUTO_RECONNECT,
     )
     return await _probe_read(client, device_id, span)
 
@@ -176,9 +193,11 @@ async def async_probe_serial(
     timeout: float = 5.0,
 ) -> bool:
     """Try to open the serial port (config flow validation)."""
-    return await _connects(
-        _serial_client(serial_port, baudrate, bytesize, parity, stopbits, timeout, 0)
-    )
+    line = (baudrate, bytesize, parity, stopbits)
+    if (shared := ModbusBlockClient.shared(serial_port, line=line)) is not None:
+        return await shared.probe()
+    async with ModbusBlockClient.port_released(serial_port):
+        return await _connects(_serial_client(serial_port, *line, timeout, 0))
 
 
 async def async_probe_serial_device(
@@ -194,10 +213,13 @@ async def async_probe_serial_device(
 ) -> str | None:
     """Serial twin of :func:`async_probe_device`, same return values —
     ``"cannot_connect"`` here means the port could not be opened."""
-    client = _serial_client(
-        serial_port, baudrate, bytesize, parity, stopbits, timeout, 1
-    )
-    return await _probe_read(client, device_id, span)
+    line = (baudrate, bytesize, parity, stopbits)
+    if (shared := ModbusBlockClient.shared(serial_port, line=line)) is not None:
+        return await shared.probe_read(device_id, span)
+    async with ModbusBlockClient.port_released(serial_port):
+        return await _probe_read(
+            _serial_client(serial_port, *line, timeout, 1), device_id, span
+        )
 
 
 async def _read_spans(
@@ -242,9 +264,13 @@ async def async_read_device(
     timeout: float = 3.0,
 ) -> list[list[int] | list[bool] | None]:
     """Config-flow check: read a few spans from the device over a connection of
-    its own. One result per span: the values, or None where the read failed."""
+    its own (or the one a loaded entry holds). One result per span: the
+    values, or None where the read failed."""
+    if (shared := ModbusBlockClient.shared(f"{host}:{port}", framer)) is not None:
+        return await shared.read_spans(device_id, spans)
     client = AsyncModbusTcpClient(
-        host, port=port, framer=FramerType(framer), timeout=timeout, retries=1
+        host, port=port, framer=FramerType(framer), timeout=timeout, retries=1,
+        reconnect_delay=_NO_AUTO_RECONNECT,
     )
     return await _read_spans(client, device_id, spans)
 
@@ -261,8 +287,13 @@ async def async_read_serial_device(
     timeout: float = 3.0,
 ) -> list[list[int] | list[bool] | None]:
     """Serial twin of :func:`async_read_device`."""
-    client = _serial_client(serial_port, baudrate, bytesize, parity, stopbits, timeout, 1)
-    return await _read_spans(client, device_id, spans)
+    line = (baudrate, bytesize, parity, stopbits)
+    if (shared := ModbusBlockClient.shared(serial_port, line=line)) is not None:
+        return await shared.read_spans(device_id, spans)
+    async with ModbusBlockClient.port_released(serial_port):
+        return await _read_spans(
+            _serial_client(serial_port, *line, timeout, 1), device_id, spans
+        )
 
 
 class ModbusBlockClient:
@@ -293,6 +324,78 @@ class ModbusBlockClient:
         self._last_io = 0.0  # monotonic end time of the last wire transaction
 
     # --- instance sharing ------------------------------------------------------
+
+    @classmethod
+    def shared(
+        cls,
+        key: str,
+        framer: str | None = None,
+        line: tuple[int, int, str, int] | None = None,
+    ) -> ModbusBlockClient | None:
+        """The connection a loaded entry holds to this gateway or serial port.
+
+        The setup dialog checks a device through it instead of opening a
+        connection of its own: a serial port opens once, and many gateways
+        serve one client, so a second connection would fail exactly when a
+        device is added to a bus that is already in use. With a ``framer`` or
+        serial ``line`` settings, only a connection that has them: a check
+        through any other would test settings the user did not enter.
+        """
+        client = cls._instances.get(key)
+        if client is None:
+            return None
+        if framer is not None and client.framer != framer:
+            return None
+        if line is not None and client._line != line:
+            return None
+        return client
+
+    @classmethod
+    @contextlib.asynccontextmanager
+    async def port_released(cls, serial_port: str) -> AsyncIterator[None]:
+        """Keep a serial port free for a check with other line settings.
+
+        The connection a loaded entry holds to it is closed and its users wait;
+        it opens again with its own settings on their next read or write."""
+        client = cls._instances.get(serial_port)
+        if client is None:
+            yield
+            return
+        async with client.lock:
+            client._client.close()
+            yield
+
+    async def probe(self) -> bool:
+        """Whether the connection is up (it is opened if not)."""
+        async with self.lock:
+            return await self.ensure_connected()
+
+    async def probe_read(self, device_id: int, span: Span) -> str | None:
+        """One read from a device; the result as :func:`async_probe_device` gives it."""
+        async with self.lock:
+            if not await self.ensure_connected():
+                return "cannot_connect"
+            try:
+                await self.read_block(device_id, span)
+            except ReadError as err:
+                return "device_no_answer" if err.no_answer else None
+        return None
+
+    async def read_spans(
+        self, device_id: int, spans: list[Span]
+    ) -> list[list[int] | list[bool] | None]:
+        """Each span's values, or None where the read failed; the lock is
+        taken per read so the polling of the loaded entries goes on."""
+        values: list[list[int] | list[bool] | None] = []
+        for span in spans:
+            async with self.lock:
+                try:
+                    if not await self.ensure_connected():
+                        raise ReadError(f"{span}: not connected", no_answer=True)
+                    values.append(list(await self.read_block(device_id, span)))
+                except ReadError:
+                    values.append(None)
+        return values
 
     @classmethod
     def _acquire(
@@ -351,6 +454,7 @@ class ModbusBlockClient:
                 framer=FramerType(framer),
                 timeout=DEFAULT_TIMEOUT,
                 retries=DEFAULT_RETRIES,
+                reconnect_delay=_NO_AUTO_RECONNECT,
             ),
             framer, None, entry_id, timeout, retries, request_delay,
         )
