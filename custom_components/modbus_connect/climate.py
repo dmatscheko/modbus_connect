@@ -52,7 +52,10 @@ class ModbusConnectClimate(ModbusConnectTemplateEntity, ClimateEntity):
             HVACMode(m) for m in cfg.get("hvac_modes", [HVACMode.HEAT])
         ]
         features = ClimateEntityFeature(0)
-        if "set_temperature" in cfg:
+        # HA shows the target only when the feature flag is set, so a read-only
+        # template must set it too (like fan's percentage); setting without
+        # the action raises the clean "has no ... action" error.
+        if "set_temperature" in cfg or "target_temperature" in cfg:
             features |= ClimateEntityFeature.TARGET_TEMPERATURE
         if "set_hvac_mode" in cfg and HVACMode.OFF in self._attr_hvac_modes:
             features |= ClimateEntityFeature.TURN_OFF | ClimateEntityFeature.TURN_ON
@@ -86,6 +89,9 @@ class ModbusConnectClimate(ModbusConnectTemplateEntity, ClimateEntity):
 
     @property
     def hvac_mode(self) -> HVACMode | None:
+        if "hvac_mode" not in self._tdef.config and len(self._attr_hvac_modes) == 1:
+            # Nothing tells the mode, and there is only one it can be in.
+            return self._attr_hvac_modes[0]
         return self._render_hvac("hvac_mode", HVACMode)
 
     @property

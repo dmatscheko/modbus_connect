@@ -809,6 +809,11 @@ plain `{{ {'supply': t_supply, 'room': t_room}[regulation_mode] }}`.
 | `cover` | `is_closed` and/or `position` (0–100) | `open_cover`, `close_cover`, `stop_cover` (fixed), `set_position` | — |
 | `climate` | `current_temperature`, `target_temperature`, `hvac_mode`, `hvac_action` | `set_temperature`, `set_hvac_mode` (mapped) | `min_temp`, `max_temp`, `temp_step`, `temperature_unit`, `hvac_modes` (or derived from the map) |
 
+A `climate` without an `hvac_mode` template is in its one mode if `hvac_modes`
+has only one (`heat` unless stated); with several modes the mode is unknown
+until a template tells it. A `target_temperature` template is shown also
+without a `set_temperature` action; setting it then fails with an error.
+
 A ventilation unit, for example:
 
 ```yaml

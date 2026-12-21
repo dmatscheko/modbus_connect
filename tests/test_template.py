@@ -1128,6 +1128,49 @@ async def test_action_template_without_a_value_writes_nothing(hass, monkeypatch)
         await number.async_set_native_value(20)
     assert err.value.translation_key == "no_value"
     assert client.written == []
+
+
+async def test_climate_without_a_mode_template_and_with_a_read_only_target(hass, monkeypatch):
+    from homeassistant.components.climate import ClimateEntityFeature
+
+    device = parse_device(
+        {
+            "device": {"manufacturer": "Acme", "model": "X1"},
+            "holding": {"room": {"address": 0, "internal": True},
+                        "target": {"address": 1, "internal": True},
+                        "mode": {"address": 2, "internal": True}},
+            "template": {
+                # heats, and nothing else: no mode template is needed to say so
+                "only_heat": {"ha": {"platform": "climate"},
+                              "current_temperature": "{{ room }}",
+                              "target_temperature": "{{ target }}"},
+                # several modes and no template: which one is not known
+                "several": {"ha": {"platform": "climate"},
+                            "current_temperature": "{{ room }}",
+                            "set_hvac_mode": {"entity": "mode", "map": {"heat": 1, "off": 0}}},
+            },
+        },
+        "t.yaml",
+    )
+    coordinator = await make_coordinator(
+        hass, device, FakeClient({0: 20, 1: 22, 2: 1}), monkeypatch, FakeTime()
+    )
+    await coordinator.async_refresh()
+    only_heat = make_entity(hass, ModbusConnectClimate, coordinator,
+                            template_def(device, "only_heat"))
+    assert only_heat.hvac_mode is HVACMode.HEAT
+    # the target is shown although it cannot be set
+    assert only_heat.supported_features & ClimateEntityFeature.TARGET_TEMPERATURE
+    assert only_heat.state_attributes["temperature"] == 22
+    with pytest.raises(ServiceValidationError) as err:
+        await only_heat.async_set_temperature(temperature=30)
+    assert err.value.translation_key == "no_action"
+    several = make_entity(hass, ModbusConnectClimate, coordinator,
+                          template_def(device, "several"))
+    assert several.hvac_mode is None
+    assert not several.supported_features & ClimateEntityFeature.TARGET_TEMPERATURE
+
+
 async def test_number_does_not_show_a_bool(hass, monkeypatch):
     from custom_components.modbus_connect.number import ModbusConnectNumber
 
