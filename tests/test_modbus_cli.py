@@ -56,3 +56,20 @@ def test_scan_gives_up_after_three_silent_blocks(capsys):
     assert _scan(device, 0, 99, 10) == 2
     assert "aborting: no answer for 3 blocks in a row" in capsys.readouterr().out
     assert device.reads == [(0, 10), (10, 10), (20, 10)]
+
+
+def test_a_single_register_that_does_not_answer_is_no_dead_one(capsys):
+    device = _Device(refused={3})
+    read = device.read
+
+    def one_timeout(table, address, count):
+        if (address, count) == (5, 1):
+            return cli.ReadResult(None, "no response")
+        return read(table, address, count)
+
+    device.read = one_timeout
+    assert _scan(device, 0, 9, 10) == 0
+    out = capsys.readouterr().out
+    assert "refused:    3  (illegal data address)" in out
+    assert "no answer:  5  (no response)" in out
+    assert "bad_addresses:\n    holding: [3]" in out

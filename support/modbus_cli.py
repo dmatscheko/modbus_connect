@@ -311,6 +311,8 @@ def cmd_scan(client: Client, args: argparse.Namespace) -> int:
             if single.values is not None:
                 readable.add(address)
                 chunk_ok.append(address)
+            elif single.exception is None:
+                unanswered[address] = single.error or "unknown"  # a timeout refuses nothing
             else:
                 refused[address] = single.error or "unknown"
         if len(chunk_ok) == count and count > 1:
