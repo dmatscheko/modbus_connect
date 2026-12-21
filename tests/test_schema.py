@@ -1255,6 +1255,16 @@ ERROR_CASES = [
         "several values the same label",
     ),
     (
+        "config_category_on_a_sensor",
+        doc(x={"address": 0, "ha": {"platform": "sensor", "entity_category": "config"}}),
+        "a sensor only shows a value, so it cannot be 'config'",
+    ),
+    (
+        "config_category_on_a_binary_sensor",
+        doc(x={"address": 0, "ha": {"platform": "binary_sensor", "entity_category": "config"}}),
+        "a binary_sensor only shows a value",
+    ),
+    (
         "writable_sum_scale_of_a_signed_type",
         doc(x={"address": 0, "type": "int16", "sum_scale": [1, 65536],
                "ha": {"platform": "number", "min": 0, "max": 9}}),

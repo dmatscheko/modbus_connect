@@ -1182,6 +1182,13 @@ def _parse_ha(ctx: _Ctx, platform: str, ha_raw: dict[str, Any]) -> dict[str, Any
             )
         if name == "entity_category" and isinstance(value, str):
             value = _coerce_enum(ctx, f"ha.{raw_name}", value, EntityCategory)
+            if value is EntityCategory.CONFIG and platform in ("sensor", "binary_sensor"):
+                # Home Assistant refuses to add such an entity; it would load
+                # here and then just not be there.
+                raise ctx.fail(
+                    f"ha.{raw_name}: a {platform} only shows a value, so it cannot be "
+                    "'config' (use 'diagnostic', or a platform that can be set)"
+                )
         elif name in enum_fields and isinstance(value, str):
             value = _coerce_enum(ctx, f"ha.{raw_name}", value, enum_fields[name])
         out[name] = value

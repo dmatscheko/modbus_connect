@@ -518,6 +518,10 @@ platform's `EntityDescription`.
 | `precision` | `suggested_display_precision` |
 | `enabled_by_default` | `entity_registry_enabled_default` |
 
+`entity_category: config` is for entities that can be set; on a `sensor` or
+`binary_sensor` it is refused (Home Assistant would not add the entity), use
+`diagnostic` there.
+
 Enum fields (`device_class`, `state_class`, `entity_category`, number/text
 `mode`) are validated, with the full list of valid values in the error message.
 
