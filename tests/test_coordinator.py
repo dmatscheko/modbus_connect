@@ -1156,6 +1156,25 @@ async def test_two_register_time_reads_and_writes(hass, monkeypatch):
     assert coordinator.data["boost_start"] == time(6, 15)  # confirmed by read-back
 
 
+async def test_failing_template_is_logged_once(hass, monkeypatch, caplog):
+    client = FakeClient({0: 5})
+    coordinator = await make_coordinator(
+        hass, make_device(sensor("a", 0)), client, monkeypatch, FakeTime()
+    )
+    broken = "{{ a / 0 }}"
+    assert coordinator.render(broken) is None  # nothing read yet: a is missing
+    assert not [r for r in caplog.records if r.levelname == "WARNING"]
+
+    await coordinator.async_refresh()
+    assert coordinator.render(broken) is None
+    assert coordinator.render(broken) is None
+    assert coordinator.render("{{ a * 2 }}") == 10
+    warnings = [r for r in caplog.records if r.levelname == "WARNING"]
+    assert len(warnings) == 1
+    message = warnings[0].getMessage()
+    assert "'{{ a / 0 }}'" in message and "test.yaml" in message and "division" in message
+
+
 async def test_nothing_due_returns_cache(hass, monkeypatch):
     faketime = FakeTime()
     client = FakeClient({0: 5})

@@ -96,6 +96,8 @@ see [when the device is offline](how_it_works.md#when-the-device-is-offline).
 - **Nonsense numbers** — usually byte order. In the device file, try
   `swap: word`, `swap: byte` or `swap: word_byte`.
 - **Off by a factor of 10 or 100** — check `multiplier`.
+- **A template entity stays unknown** — if its template raises an error, the
+  log has a warning that names the template and the error.
 - **A setting snaps back after you change it** — the device may apply writes
   slowly; `confirm_delay` in the device file delays the confirming read.
 

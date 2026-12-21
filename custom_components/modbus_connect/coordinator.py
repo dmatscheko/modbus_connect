@@ -78,11 +78,13 @@ def render_over_values(
     *,
     parse_result: bool = True,
     key_fn: Callable[[str], Any] | None = None,
+    on_error: Callable[[TemplateError], None] | None = None,
 ) -> Any:
     """Render a compiled template over the device's decoded values.
 
     Each entity key is injected as a plain variable, plus a ``values`` dict for
-    keys that are not valid identifiers. Returns None if the template raises.
+    keys that are not valid identifiers. Returns None if the template raises
+    (``on_error`` is then told why).
     This is the one convention shared by the template: section, ``read_register``,
     and the device-info fields.
 
@@ -97,7 +99,9 @@ def render_over_values(
         variables["key"] = key_fn
     try:
         return template.async_render(variables=variables, parse_result=parse_result)
-    except TemplateError:
+    except TemplateError as err:
+        if on_error is not None:
+            on_error(err)
         return None
 
 
@@ -335,6 +339,10 @@ class ModbusConnectCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._templates: dict[str, Template] = {}
         # Per value template of an action: the polled keys it names.
         self._fresh_keys: dict[str, list[str]] = {}
+        # Templates whose failure was logged (once each), and per template the
+        # entity keys it names.
+        self._failed_templates: set[str] = set()
+        self._template_keys: dict[str, list[str]] = {}
         # Per-refresh hooks (see async_add_refresh_callback). Separate from the
         # coordinator listeners, which always_update=False skips on unchanged data.
         self._refresh_callbacks: list[Callable[[dict[str, Any]], None]] = []
@@ -721,7 +729,39 @@ class ModbusConnectCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if data is None:
             data = self.data
         return render_over_values(
-            template, data, parse_result=parse_result, key_fn=self._key_lookup(data)
+            template,
+            data,
+            parse_result=parse_result,
+            key_fn=self._key_lookup(data),
+            on_error=lambda err: self._template_failed(source, data, err),
+        )
+
+    def _template_failed(
+        self, source: str, data: dict[str, Any] | None, err: TemplateError
+    ) -> None:
+        """Log a template that raised: once, and only when every value it names
+        is there. Before the first read, and while a register is unread, a
+        template that calculates with it fails as a matter of course."""
+        if source in self._failed_templates:
+            return
+        names = self._template_keys.get(source)
+        if names is None:
+            keys = set(self.entity_defs)
+            names = self._template_keys[source] = (
+                sorted(set(_key_pattern(keys).findall(source))) if keys else []
+            )
+        values = data or {}
+        if any(values.get(name) is None for name in names):
+            _LOGGER.debug("%s: template %r failed on a missing value: %s", self.name, source, err)
+            return
+        self._failed_templates.add(source)
+        _LOGGER.warning(
+            "%s: the template %r of device file %s failed: %s. Its result counts as "
+            "unknown. This is logged once",
+            self.name,
+            source,
+            self.device_def.filename,
+            err,
         )
 
     async def async_render_fresh(self, source: str, variables: dict[str, Any]) -> Any:

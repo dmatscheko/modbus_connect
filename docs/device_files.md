@@ -650,6 +650,10 @@ Jinja templates.
   [Translations](#translations)). For an entity without a `map:`, `key()` just
   returns its value.
 - Templates re-render on every device poll.
+- A template that raises an error (a division by zero, a filter used on the
+  wrong kind of value) gives *unknown*. The log names it with the error, once,
+  as a warning — but not while a value it uses has not been read yet, where
+  such errors are expected.
 
 ```yaml
 holding:
