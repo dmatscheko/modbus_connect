@@ -105,8 +105,11 @@ def _element_values(defn: EntityDef, words: list[int], n: int) -> list[float | i
     return out
 
 
-def decode(defn: EntityDef, raw: list[int] | list[bool] | bool) -> object:
+def decode(defn: EntityDef, raw: list[int] | list[bool] | bool, *, exact: bool = False) -> object:
     """Convert raw register words / coil bits into the entity's value.
+
+    ``exact`` keeps a float as the register holds it instead of rounding it
+    to ten decimals (see decode_raw).
 
     Returns ``None`` for values that cannot be interpreted (NaN floats,
     integers missing from ``map``, the entity's ``invalid_values``); the entity's state is then unknown (it
@@ -166,23 +169,9 @@ def decode(defn: EntityDef, raw: list[int] | list[bool] | bool) -> object:
         num = num * defn.multiplier
     if defn.offset is not None:
         num = num + defn.offset
-    if isinstance(num, float):
+    if isinstance(num, float) and not exact:
         num = round(num, 10)  # drop binary artifacts of decimal multipliers (0.1 etc.)
     return _int_if_whole(num)
-
-
-def decode_raw(defn: EntityDef, raw: list[int] | list[bool] | bool) -> object:
-    """The value as the register holds it: decoded by type, ``swap`` and
-    ``mask``, before ``map``, ``flags``, ``multiplier`` and ``offset``, and with
-    no value filtered out. This is what an entity's ``reference`` is compared
-    with."""
-    return decode(
-        replace(
-            defn, value_map=None, flags=None, multiplier=None, offset=None,
-            invalid_values=frozenset(),
-        ),
-        raw,
-    )
 
 
 def _same_float(fmt: str, one: float, other: float) -> bool:
@@ -190,6 +179,30 @@ def _same_float(fmt: str, one: float, other: float) -> bool:
         return struct.pack(fmt, one) == struct.pack(fmt, other)
     except (OverflowError, struct.error):  # a value the type cannot hold
         return False
+
+
+def decode_raw(defn: EntityDef, raw: list[int] | list[bool] | bool) -> object:
+    """The value as the register holds it: decoded by type, ``swap`` and
+    ``mask``, before ``map``, ``flags``, ``multiplier`` and ``offset``, and with
+    no value filtered out or rounded. This is what an entity's ``reference``
+    is compared with. A float is the shortest number its type reads the same
+    (230.1 for a float32, not 230.10000610351562): that is what the setup
+    dialog shows, and what works as a reference when copied from there."""
+    value = decode(
+        replace(
+            defn, value_map=None, flags=None, multiplier=None, offset=None,
+            invalid_values=frozenset(),
+        ),
+        raw,
+        exact=True,
+    )
+    if isinstance(value, float) and defn.type in FLOAT_TYPES:
+        fmt = _FLOAT_FMT[defn.type]
+        for digits in range(1, 17):
+            short = float(f"{value:.{digits}g}")
+            if _same_float(fmt, short, value):
+                return short
+    return value
 
 
 def matches_reference(defn: EntityDef, value: object) -> bool:

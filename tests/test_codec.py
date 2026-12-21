@@ -1,6 +1,7 @@
 """Tests for the symmetric codec."""
 
 import math
+import struct
 from datetime import time
 
 import pytest
@@ -498,3 +499,22 @@ def test_matches_reference():
     assert matches_reference(e(table="coil", reference=(True,)), True)
     assert not matches_reference(e(table="coil", reference=(True,)), False)
     assert not matches_reference(e(type="uint16"), 5)  # nothing is known
+
+
+def test_decode_raw_keeps_a_float_unrounded():
+    """A reference is compared with what the register holds, not with the
+    ten-decimal rounding of an entity's state."""
+    tiny = e(type="float32", count=2, reference=(1e-12,))
+    words = list(struct.unpack(">HH", struct.pack(">f", 1e-12)))
+    assert decode(tiny, words) == 0  # the state is rounded
+    assert matches_reference(tiny, decode_raw(tiny, words))
+
+
+def test_decode_raw_shows_a_float_as_short_as_its_type_allows():
+    single = e(type="float32", count=2)
+    words = list(struct.unpack(">HH", struct.pack(">f", 230.1)))
+    assert decode_raw(single, words) == 230.1  # not 230.10000610351562
+    double = e(type="float64", count=4, reference=(1 / 3,))
+    words = list(struct.unpack(">HHHH", struct.pack(">d", 1 / 3)))
+    assert decode_raw(double, words) == 1 / 3
+    assert matches_reference(double, decode_raw(double, words))
