@@ -300,8 +300,12 @@ def intermediate_from_device_file(doc: dict[str, Any], source: str | None = None
     translations = doc.get("translations")
     if isinstance(translations, dict):
         # emit writes {source: {lang: text}}; the resolver wants the list-of-units
-        # form, matched back to source strings by any of their language values.
-        ir["translations"] = list(translations.values())
+        # form, matched back to source strings by any of their language values -
+        # and by the key itself, which need not be one of them.
+        ir["translations"] = [
+            {**texts, _UNIT_KEY: source} if isinstance(texts, dict) else texts
+            for source, texts in translations.items()
+        ]
     return ir
 
 
@@ -891,17 +895,34 @@ def _collect_translatable(ir: dict[str, Any]) -> tuple[list[str], list[str]]:
     return list(enum_like), list(names)
 
 
+# In a translation unit made from a keyed catalog: the source string it was under.
+_UNIT_KEY = "_key"
+
+
 def _translation_index(units: object, origin: str) -> dict[str, dict[str, str]]:
     """Index a list of ``{lang: text}`` translation units by *every* language value
-    they contain, so a source string in any language finds its unit. Warns when one
+    they contain, so a source string in any language finds its unit. The key a
+    unit had in a keyed catalog finds it first of all. Warns when one
     value maps to two conflicting units (an ambiguous lookup — disambiguate by making
     the value unique, e.g. rename one, or override it in the device's augment.yaml)."""
     index: dict[str, dict[str, str]] = {}
+    keyed: set[str] = set()
+    parsed: list[dict[str, str]] = []
     for unit in units if isinstance(units, list) else []:
         if not isinstance(unit, dict):
             continue
-        texts = {lang: t for lang, t in unit.items() if isinstance(t, str) and t}
+        texts = {
+            lang: t for lang, t in unit.items()
+            if lang != _UNIT_KEY and isinstance(t, str) and t
+        }
+        parsed.append(texts)
+        if texts and isinstance(key := unit.get(_UNIT_KEY), str):
+            index[key] = texts
+            keyed.add(key)
+    for texts in parsed:
         for value in texts.values():
+            if value in keyed:
+                continue
             if value in index and index[value] != texts:
                 _LOGGER.warning(
                     "%stranslations: %r maps to two different units (%s vs %s) - the "

@@ -340,6 +340,23 @@ def test_device_translations_override_shared_per_language():
     assert ir["translations"]["Auto"] == {"de": "Auto", "en": "Auto mode"}
 
 
+def test_catalog_key_that_is_none_of_its_texts_is_found():
+    # a device.yaml catalog: the source string only has to be the key
+    doc = {
+        "device": {"manufacturer": "Acme", "model": "M"},
+        "holding": {
+            "a": {"address": 1, "map": {0: "mode_a", 1: "B"}, "ha": {"platform": "sensor"}},
+        },
+        "translations": {
+            "mode_a": {"en": "B", "de": "Betrieb A"},
+            "B": {"en": "Mode B", "de": "Betrieb B"},  # also a text of the other entry
+        },
+    }
+    ir = aug.intermediate_from_device_file(doc)
+    aug.resolve_translations(ir, [])
+    assert ir["translations"] == doc["translations"]
+
+
 def test_ambiguous_translation_value_warns(caplog):
     # the same value in two units with different text is ambiguous -> warn, keep first
     index = aug._translation_index(
