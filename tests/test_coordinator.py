@@ -2090,3 +2090,77 @@ async def test_a_refused_bridge_is_learned_with_mixed_intervals(hass, monkeypatc
         ft.now += 10
     assert not [span for span in client.reads if span.start <= 3 < span.end]
     assert coordinator.data == {"a": 1, "b": 2, "c": 3}
+
+
+class _WriteBetweenReads(FakeClient):
+    """Runs ``write`` once, between the first and the second read of a refresh."""
+
+    write = None
+
+    async def read_block(self, device_id, span):
+        values = await super().read_block(device_id, span)
+        if self.write is not None:
+            write, self.write = self.write, None
+            self.task = asyncio.create_task(write())
+        await asyncio.sleep(0)  # as the real client: others get their turn
+        return values
+
+
+async def test_write_during_a_refresh_is_not_reverted_by_an_older_read(hass, monkeypatch):
+    ft = FakeTime()
+    client = _WriteBetweenReads({0: 1, 100: 0})
+    setpoint = EntityDef(
+        key="setpoint", platform="number", address=300, read_register="{{ readback }}"
+    )
+    device = make_device(
+        sensor("readback", 0, scan_interval=600), setpoint, sensor("other", 100, scan_interval=10)
+    )
+    coordinator = await make_coordinator(hass, device, client, monkeypatch, ft)
+    await coordinator.async_refresh()
+    assert coordinator.data["setpoint"] == 1
+
+    async def write():
+        await coordinator.async_write(setpoint, 7)
+        client.values[("holding", 0)] = 7
+
+    ft.now += 600
+    client.write = write
+    await coordinator.async_refresh()  # readback is read before the write
+    await client.task
+    assert client.written == [(300, [7])]
+    assert coordinator.data["setpoint"] == 7
+
+    ft.now += 10  # the device's own read-back comes with the next tick
+    await coordinator.async_refresh()
+    assert coordinator.data["readback"] == 7
+    assert coordinator.data["setpoint"] == 7
+
+
+async def test_a_value_written_and_reset_within_one_refresh_reaches_the_entities(
+    hass, monkeypatch
+):
+    ft = FakeTime()
+    client = _WriteBetweenReads({0: 1, 100: 0})
+    command = EntityDef(key="command", platform="switch", address=100, scan_interval=10)
+    device = make_device(sensor("other", 0, scan_interval=10), command)
+    coordinator = await make_coordinator(hass, device, client, monkeypatch, ft)
+    await coordinator.async_refresh()
+    seen = []
+    unsubscribe = coordinator.async_add_listener(lambda: seen.append(coordinator.data["command"]))
+
+    async def write():
+        await coordinator.async_write(command, 1)
+        client.values[("holding", 100)] = 0  # the device resets the command
+
+    ft.now += 10
+    client.write = write
+    await coordinator.async_refresh()
+    await client.task
+    assert client.written == [(100, [1])]
+    assert coordinator.data["command"] == 0
+    assert seen == [1, 0]
+
+    ft.now += 10  # and an unchanged refresh still tells nobody
+    await coordinator.async_refresh()
+    assert seen == [1, 0]
+    unsubscribe()

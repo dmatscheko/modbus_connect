@@ -401,6 +401,10 @@ class ModbusConnectCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if interval % self._tick
         }
         self._next_due: dict[str, float] = dict.fromkeys(self._interval_for, 0.0)
+        # read_register entities written since the current refresh began, and the
+        # polled keys to read again for them (see _write, _async_update_data).
+        self._cycle_written: set[str] = set()
+        self._cycle_reread: set[str] = set()
         # Device-declared dead registers seed the same set the planner grows from
         # failed reads, so no read is ever bridged across them.
         self.holes: set[tuple[str, int]] = set(device.bad_addresses)
@@ -931,6 +935,9 @@ class ModbusConnectCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._silent.clear()
         self._cycle_answered = self._cycle_checked = self._cycle_dead = False
         self._skipped.clear()
+        self._cycle_written.clear()
+        self._cycle_reread.clear()
+        self.always_update = False  # see _write
         due = [
             e
             for e in self._readers
@@ -1027,14 +1034,18 @@ class ModbusConnectCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 self._retried.add(defn.key)
             else:
                 self._retried.discard(defn.key)
-                self._next_due[defn.key] = now + self._interval_for[defn.key]
+                if defn.key not in self._cycle_reread:  # else it stays due
+                    self._next_due[defn.key] = now + self._interval_for[defn.key]
         # read_register entities take their value from other (just-decoded) values.
         # Only from sources read this cycle, though: between their polls the
         # value cannot change — except by a write, whose echoed value must stand
         # until the device's own read-back replaces it (re-rendering from the
         # not-yet-re-read source would flip the entity back to the old value).
+        # A source read before a write of this very refresh is not that read-back.
         due_keys = {e.key for e in due}
         for defn in self._linked:
+            if defn.key in self._cycle_written:
+                continue
             sources, only_polled = self._link_sources[defn.key]
             if (
                 not only_polled
@@ -1547,11 +1558,14 @@ class ModbusConnectCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 if value is not None or rendered is None:
                     value, wrote = await self._perform_write(defn, value)
                     written = True
+                    if defn.key in self._link_sources:
+                        self._cycle_written.add(defn.key)
                     if wrote and defn.key in self._link_sources:
                         # Fetch the device's own read-back on the next tick rather
                         # than whenever its (possibly slow) interval comes round.
                         for key in self._link_sources[defn.key][0]:
                             self._next_due[key] = 0.0
+                            self._cycle_reread.add(key)
                     if not wrote:
                         confirmed = self._decoded_or_default(defn)  # just read
                     elif defn.platform != "button":
@@ -1585,5 +1599,8 @@ class ModbusConnectCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             # so writes arriving faster than the poll interval (an automation
             # steering a setpoint) would postpone polling indefinitely.
             self.data = data
+            # A refresh that is under way compares its result with the data from
+            # before this write, and would tell nobody when it takes it back.
+            self.always_update = True
             self.async_update_listeners()
         return written
