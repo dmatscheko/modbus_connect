@@ -639,7 +639,7 @@ def _comment_lines(text: object, prefix: str) -> list[str]:
 
 
 def _emit_register_entity(buf: io.StringIO, entity: dict[str, Any]) -> None:
-    buf.write(f"  {entity['key']}:\n")
+    buf.write(f"  {_emit_key(entity['key'])}:\n")
     comments = entity.get(COMMENTS) or {}
     for name in ENTITY_FIELD_ORDER:
         if not _is_empty(entity.get(name)):
@@ -689,7 +689,7 @@ def enabled(ir: dict[str, Any]) -> dict[str, Any]:
 
 
 def _emit_template_entity(buf: io.StringIO, entity: dict[str, Any]) -> None:
-    buf.write(f"  {entity['key']}:\n")
+    buf.write(f"  {_emit_key(entity['key'])}:\n")
     if entity.get("ha"):
         buf.write("    ha:\n")
         for k, v in _ordered_ha_items(entity["ha"]):
@@ -753,7 +753,7 @@ def _emit_device(buf: io.StringIO, device: dict[str, Any]) -> None:
     if group_labels:
         buf.write("  group_labels:\n")
         for name, label in group_labels.items():
-            buf.write(f"    {name}: {yaml_str(label)}\n")
+            buf.write(f"    {_emit_key(name)}: {yaml_str(label)}\n")
 
 
 def _emit_translations(buf: io.StringIO, translations: dict[str, Any]) -> None:

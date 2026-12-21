@@ -1,6 +1,7 @@
 """Tests for YAML schema validation."""
 
 import pytest
+import yaml
 
 from custom_components.modbus_connect.models import SwitchTarget, derive_name
 from custom_components.modbus_connect.schema import DeviceSchemaError, parse_device
@@ -2467,7 +2468,7 @@ def test_action_map_boolean_key_rejected():
             }
         },
     }
-    with pytest.raises(DeviceSchemaError, match="YAML booleans"):
+    with pytest.raises(DeviceSchemaError, match="is a YAML boolean, not a text"):
         parse_device(data, "t.yaml")
 
 
@@ -2486,7 +2487,7 @@ def test_switch_cases_boolean_key_rejected():
             }
         },
     }
-    with pytest.raises(DeviceSchemaError, match="YAML booleans"):
+    with pytest.raises(DeviceSchemaError, match="is a YAML boolean, not a text"):
         parse_device(data, "t.yaml")
 
 
@@ -2773,3 +2774,36 @@ def test_device_source_rejected(source, message):
              "holding": {"x": {"address": 1, "ha": {"platform": "sensor"}}}},
             "t.yaml",
         )
+
+
+_BOOL = "is a YAML boolean, not a text"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "holding: {x: {address: 1, map: {0: off, 1: Auto}, ha: {platform: sensor}}}",
+        "holding: {x: {address: 1, flags: {0: on}, ha: {platform: sensor}}}",
+        "holding: {on: {address: 1, ha: {platform: sensor}}}",
+        "holding: {x: {address: 1, groups: [off], ha: {platform: sensor}}}",
+        "holding: {x: {address: 1, ha: {platform: sensor}}}\ntranslations: {off: {de: Aus}}",
+        "holding: {x: {address: 1, ha: {platform: sensor}}}\ntranslations: {A: {no: B}}",
+        "holding: {x: {address: 1, ha: {platform: sensor}}}\ntranslations: {A: {de: off}}",
+        "holding: {x: {address: 1, internal: true}}\n"
+        "template: {t: {ha: {platform: climate}, hvac_modes: [heat, off]}}",
+        "holding: {x: {address: 1, map: {0: 'on'}, internal: true}}\n"
+        "template: {t: {ha: {platform: select}, state: a, options: [on],"
+        " select_option: {entity: x}}}",
+        "holding: {x: {address: 1, map: {0: 'on'}, internal: true}}\n"
+        "template: {t: {ha: {platform: switch}, state: a, turn_on: {entity: x, value: on},"
+        " turn_off: {entity: x, value: 'on'}}}",
+        "holding: {x: {address: 1, internal: true}}\n"
+        "template: {yes: {ha: {platform: sensor}, state: a}}",
+    ],
+)
+def test_an_unquoted_on_or_off_is_named_as_the_mistake(text):
+    data = {**DEVICE, **yaml.safe_load(text)}
+    with pytest.raises(DeviceSchemaError, match=_BOOL):
+        parse_device(data, "t.yaml")
+
+

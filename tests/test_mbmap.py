@@ -914,6 +914,8 @@ def test_odd_text_survives_the_writer():
     by_address = sorted(device.entities, key=lambda e: e.address)
     assert [e.ha["name"] for e in by_address] == names
     assert [e.value_map[0] for e in by_address] == names
+    # A key that YAML takes for a boolean or for nothing is one in the file too.
+    assert {"yes", "null"} <= {e.key for e in device.entities}
 
 
 def test_a_paragraph_in_the_name_field_is_shortened():

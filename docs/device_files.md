@@ -40,6 +40,10 @@ dialog and the log name the file, the entity and the reason.
 A file has a `device:` section, up to four sections of register entities, and
 optionally a `template:` and a `translations:` section.
 
+**Write `on`, `off`, `yes` and `no` in quotes** where a text is meant (`name: "On"`,
+`map: {0: "off"}`, `hvac_modes: [heat, "off"]`). Without quotes YAML reads them
+as true or false, and the file is refused with a message that says where.
+
 Entities are sorted by Modbus table, exactly like the datasheet:
 
 | Section | Modbus table | Access |

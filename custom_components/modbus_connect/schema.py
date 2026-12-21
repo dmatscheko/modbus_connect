@@ -199,6 +199,7 @@ def _parse_translations(ctx: _Ctx, raw: Any) -> dict[str, dict[str, str]]:
             "{language: text}"
         )
     out: dict[str, dict[str, str]] = {}
+    _reject_yaml_bools(ctx, "translations keys", raw)
     for src, langs in raw.items():
         if not isinstance(src, str) or not src:
             raise ctx.fail(f"translations keys must be non-empty strings, got {src!r}")
@@ -208,6 +209,9 @@ def _parse_translations(ctx: _Ctx, raw: Any) -> dict[str, dict[str, str]]:
                 "language code -> text"
             )
         entry: dict[str, str] = {}
+        # "no" is the language code of Norwegian as well.
+        _reject_yaml_bools(ctx, f"translations[{src!r}] language codes", langs)
+        _reject_yaml_bools(ctx, f"translations[{src!r}]", langs.values())
         for lang, text in langs.items():
             if not isinstance(lang, str) or not lang.strip():
                 raise ctx.fail(
@@ -355,7 +359,7 @@ def _parse_device_block(ctx: _Ctx, device: dict[str, Any]) -> dict[str, Any]:
     """Validate the device: section; returns the device-level DeviceDef fields."""
     for required in ("manufacturer", "model"):
         if not isinstance(device.get(required), str) or not device[required]:
-            raise ctx.fail(f"device.{required} is required and must be a string")
+            raise ctx.fail(f"device.{required} is required and must be a text (in quotes)")
     unknown = set(device) - {
         "manufacturer",
         "model",
@@ -540,6 +544,7 @@ def _parse_sections(ctx: _Ctx, data: dict[str, Any]) -> list[EntityDef]:
             continue
         if not isinstance(block, dict):
             raise ctx.fail(f"'{section}:' must be a mapping of entity definitions")
+        _reject_yaml_bools(ctx, f"entity keys in '{section}:'", block)
         for key, raw in block.items():
             key = str(key)
             if key in RESERVED_ENTITY_KEYS:
@@ -646,6 +651,7 @@ def _parse_templates(
         raise ctx.fail("'template:' must be a mapping")
     defs_by_key = {e.key: e for e in entities}
     templates: list[TemplateDef] = []
+    _reject_yaml_bools(ctx, "entity keys in 'template:'", raw_templates)
     for key, raw in raw_templates.items():
         key = str(key)
         if key in defs_by_key:
@@ -689,14 +695,17 @@ def _number_in_range(
     return number
 
 
-def _reject_yaml_bool_keys(
-    ctx: _Ctx, mapping: Iterable[Any], hint: str, *, also: tuple[str, ...] = ()
-) -> None:
-    """Reject a mapping key YAML 1.1 silently turned into ``True``/``False`` (an
-    unquoted ``on``/``off``/``yes``/``no``). ``also`` names extra string spellings
-    to reject too; ``hint`` is the fix shown for this specific mapping."""
-    if any(k is True or k is False or k in also for k in mapping):
-        raise ctx.fail(hint)
+def _reject_yaml_bools(ctx: _Ctx, where: str, texts: Iterable[Any]) -> None:
+    """Refuse ``True``/``False`` where a text belongs: YAML 1.1 reads an
+    unquoted ``on``/``off``/``yes``/``no`` as a boolean, and taken as a text it
+    would be "True"/"False". The one message for this everywhere in a file."""
+    for text in texts:
+        if isinstance(text, bool):
+            words = "on/yes/true" if text else "off/no/false"
+            raise ctx.fail(
+                f"{where}: an unquoted {words} is a YAML boolean, not a text - "
+                f'write it in quotes (e.g. "{"on" if text else "off"}")'
+            )
 
 
 def _require_min_max(ctx: _Ctx, ha: dict[str, Any], noun: str = "numbers") -> None:
@@ -725,6 +734,7 @@ def _parse_groups(ctx: _Ctx, name: str, raw: Any) -> tuple[str, ...]:
     if not isinstance(raw, list) or not raw:
         raise ctx.fail(f"'{name}' must be a non-empty list of group names")
     seen: dict[str, None] = {}
+    _reject_yaml_bools(ctx, f"'{name}'", raw)
     for item in raw:
         if not isinstance(item, str) or not item.strip():
             raise ctx.fail(f"'{name}' entries must be non-empty strings, got {item!r}")
@@ -740,6 +750,7 @@ def _parse_group_labels(ctx: _Ctx, raw: Any) -> tuple[tuple[str, str], ...]:
     if not isinstance(raw, dict) or not raw:
         raise ctx.fail("'device.group_labels' must be a non-empty mapping of group -> label")
     out: list[tuple[str, str]] = []
+    _reject_yaml_bools(ctx, "device.group_labels", (*raw, *raw.values()))
     for name, label in raw.items():
         if not isinstance(name, str) or not name.strip():
             raise ctx.fail(f"device.group_labels keys must be non-empty strings, got {name!r}")
@@ -760,13 +771,11 @@ def _parse_entity(ctx: _Ctx, key: str, raw: Any, table: str) -> EntityDef:
     # An unquoted `on:`/`off:` key is a YAML 1.1 *boolean*, not a string — the
     # reason these fields are named on_value/off_value. Catch both spellings of
     # the old name with a pointed hint instead of an "unknown key" puzzle.
-    _reject_yaml_bool_keys(
-        ctx,
-        raw,
-        "'on'/'off' are named 'on_value'/'off_value' (unquoted on/off are "
-        "YAML booleans, so the short names would need quoting)",
-        also=("on", "off"),
-    )
+    if any(isinstance(k, bool) or k in ("on", "off") for k in raw):
+        raise ctx.fail(
+            "'on'/'off' are named 'on_value'/'off_value' (unquoted on/off are "
+            "YAML booleans, so the short names would need quoting)"
+        )
     unknown = set(raw) - _MODBUS_KEYS
     if unknown:
         raise ctx.fail(
@@ -1197,6 +1206,7 @@ def _parse_int_str_map(
     if not isinstance(raw, dict) or not raw:
         raise ctx.fail(f"'{name}' must be a non-empty mapping of integer -> text")
     out: dict[int, str] = {}
+    _reject_yaml_bools(ctx, f"'{name}'", raw.values())
     for k, v in raw.items():
         if isinstance(k, bool) or not isinstance(k, int):
             raise ctx.fail(f"'{name}' keys must be integers, got {k!r}")
@@ -1599,14 +1609,7 @@ def _parse_switch_target(
     cases_raw = raw.get("cases")
     if not isinstance(cases_raw, dict) or not cases_raw:
         raise ctx.fail(f"'{name}.cases' must be a non-empty mapping of value -> target")
-    # Same YAML 1.1 footgun as entity on/off keys: an unquoted on/off/yes/no
-    # case key parses as a boolean and would silently become "True"/"False".
-    _reject_yaml_bool_keys(
-        ctx,
-        cases_raw,
-        f"'{name}.cases': unquoted on/off/yes/no/true/false keys are YAML "
-        'booleans — quote them (e.g. "off":)',
-    )
+    _reject_yaml_bools(ctx, f"'{name}.cases' keys", cases_raw)
     cases = {
         str(key): _parse_single_target(ctx, f"{name}.cases.{key}", target, defs, kind)
         for key, target in cases_raw.items()
@@ -1660,14 +1663,7 @@ def _parse_single_target(
     if value_map is not None:
         if not isinstance(value_map, dict) or not value_map:
             raise ctx.fail(f"'{name}.map' must be a non-empty mapping")
-        # Same YAML 1.1 footgun as entity on/off keys: an unquoted on/off/yes/no
-        # key parses as a boolean and would silently become "True"/"False".
-        _reject_yaml_bool_keys(
-            ctx,
-            value_map,
-            f"'{name}.map': unquoted on/off/yes/no/true/false keys are YAML "
-            'booleans — quote them (e.g. "off":)',
-        )
+        _reject_yaml_bools(ctx, f"'{name}.map' keys", value_map)
         # A string payload is an option label of the (possibly translated) target
         # entity, so localize it in lockstep; numbers/bools are written as-is.
         value_map = {
@@ -1748,6 +1744,7 @@ def _check_payload(ctx: _Ctx, where: str, payload: Any, target: str, defn: Entit
     if defn.value_map is not None:
         # The codec unmaps a label back to the register value; anything else
         # (including the raw register number) raises on every single write.
+        _reject_yaml_bools(ctx, f"'{where}'", (payload,))
         if not isinstance(payload, str) or payload not in set(defn.value_map.values()):
             raise ctx.fail(
                 f"'{where}': {payload!r} is not one of the map labels of '{target}' "
@@ -1767,6 +1764,7 @@ def _check_payload(ctx: _Ctx, where: str, payload: Any, target: str, defn: Entit
 def _str_list(ctx: _Ctx, name: str, raw: Any) -> list[str]:
     if not isinstance(raw, list) or not raw:
         raise ctx.fail(f"'{name}' must be a non-empty list")
+    _reject_yaml_bools(ctx, f"'{name}'", raw)
     return [str(v) for v in raw]
 
 
