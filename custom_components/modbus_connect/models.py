@@ -100,6 +100,12 @@ TEMPLATE_PLATFORMS = frozenset(
 SWAP_MODES = frozenset({"byte", "word", "word_byte"})
 
 
+def base_language(language: str) -> str:
+    """The language of a locale, as the tables of built-in texts are keyed
+    (``de-AT`` -> ``de``)."""
+    return language.split("-")[0].lower()
+
+
 def derive_name(key: str) -> str:
     """Default display label for an identifier: underscores become spaces and
     the first letter is capitalized, the rest keeps its case
@@ -318,7 +324,7 @@ def display_model(model: str, untested: bool, language: str = "en") -> str:
     the mark never ends up in an entity ID."""
     if not untested:
         return model
-    label = _UNTESTED_LABEL.get(language.split("-")[0].lower(), _UNTESTED_LABEL["en"])
+    label = _UNTESTED_LABEL.get(base_language(language), _UNTESTED_LABEL["en"])
     return f"{model} ({label})"
 
 

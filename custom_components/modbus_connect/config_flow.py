@@ -81,7 +81,7 @@ from .importers.library import (
     user_dir,
 )
 from .loader import async_list_devices, async_load_device, device_source
-from .models import DeviceDef, Span
+from .models import DeviceDef, Span, base_language, derive_name
 from .schema import DeviceSchemaError
 
 _LOGGER = logging.getLogger(__name__)
@@ -90,9 +90,9 @@ _LOGGER = logging.getLogger(__name__)
 # file (no device file is called like these: their names end in .yaml): one per
 # online source, and one for the user's own sources folders.
 LOCAL_CHOICE = "<own sources>"
-IMPORT_CHOICES = {"<mbmap library>": "mbmap", "<modbus_local_gateway>": "modbus_local_gateway"}
 MBMAP_CHOICE = "<mbmap library>"
 MLG_CHOICE = "<modbus_local_gateway>"
+IMPORT_CHOICES = {MBMAP_CHOICE: "mbmap", MLG_CHOICE: "modbus_local_gateway"}
 # Their labels, in the languages the integration ships (the picker's choices
 # are data, not translation keys).
 _CHOICE_LABELS = {
@@ -424,6 +424,7 @@ class ModbusConnectConfigFlow(ConfigFlow, domain=DOMAIN):
             self._device = await async_load_device(self.hass, self._filename)
         except DeviceSchemaError as err:
             message = " ".join(str(err).split())
+            _LOGGER.warning("Device file %s could not be loaded: %s", self._filename, message)
             self._load_errors[self._filename] = (
                 message if message.startswith(self._filename) else f"{self._filename}: {message}"
             )
@@ -452,7 +453,7 @@ class ModbusConnectConfigFlow(ConfigFlow, domain=DOMAIN):
         hints = _PROTOCOL_HINTS.get((self._device.protocol if self._device else None) or "")
         hint = ""
         if hints:
-            language = self.hass.config.language.split("-")[0].lower()
+            language = base_language(self.hass.config.language)
             hint = "\n\n" + hints.get(language, hints["en"])
         return {"device": self._title, "hint": hint}
 
@@ -531,7 +532,7 @@ class ModbusConnectConfigFlow(ConfigFlow, domain=DOMAIN):
                 spans,
                 framer=connection.get(CONF_FRAMER, FRAMER_SOCKET),
             )
-        language = self.hass.config.language.split("-")[0].lower()
+        language = base_language(self.hass.config.language)
         line = _MISMATCH_LINE.get(language, _MISMATCH_LINE["en"])
         lines = []
         for entity, raw in zip(known, values, strict=True):
@@ -544,7 +545,7 @@ class ModbusConnectConfigFlow(ConfigFlow, domain=DOMAIN):
             )
             lines.append(
                 line.format(
-                    name=self._plain(str(entity.ha.get("name") or entity.key)),
+                    name=self._plain(str(entity.ha.get("name") or derive_name(entity.key))),
                     table=entity.table,
                     address=entity.address,
                     expected=" / ".join(self._shown(v) for v in entity.reference[:6])
@@ -654,7 +655,7 @@ class ModbusConnectConfigFlow(ConfigFlow, domain=DOMAIN):
                 return await self.async_step_connection_type()
             errors["base"] = error
 
-        language = self.hass.config.language.split("-")[0].lower()
+        language = base_language(self.hass.config.language)
         # Building from own sources is offered only to someone who has such a folder.
         own = await self.hass.async_add_executor_job(local_slugs, self.hass)
         extra = {
@@ -917,7 +918,7 @@ class ModbusConnectConfigFlow(ConfigFlow, domain=DOMAIN):
         if conversion is None:
             return ""  # the user's own sources folder has no versions
         saved = await self.hass.async_add_executor_job(device_source, pending.path)
-        language = self.hass.config.language.split("-")[0].lower()
+        language = base_language(self.hass.config.language)
         revision, other = _REVISION.get(language, _REVISION["en"])
 
         def named(number: object) -> str:

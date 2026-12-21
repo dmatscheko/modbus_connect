@@ -344,7 +344,7 @@ async def test_invalid_device_file_reported_in_flow(hass: HomeAssistant) -> None
     assert "device.model" in note  # the actual reason, not just the name
 
 
-async def test_selecting_invalid_device_file_shows_error(hass: HomeAssistant) -> None:
+async def test_selecting_invalid_device_file_shows_error(hass: HomeAssistant, caplog) -> None:
     # A file with a valid device: block but a broken entity lists in the picker
     # (the fast list reads only the head) — selecting it fails loudly, not silently.
     write_device_file(hass)
@@ -364,6 +364,7 @@ async def test_selecting_invalid_device_file_shows_error(hass: HomeAssistant) ->
     assert result["step_id"] == "user"
     assert result["errors"]["base"] == "invalid_device_file"
     assert "bad_entity.yaml" in result["description_placeholders"]["failed"]
+    assert "Device file bad_entity.yaml could not be loaded" in caplog.text  # as the error says
 
 
 async def test_all_files_valid_shows_no_note(hass: HomeAssistant) -> None:

@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Device type",
-        "description": "Pick the device definition that matches your hardware and name the device. Your own YAML files in the `modbus_connect` folder of the Home Assistant configuration directory are listed too. The last entries of the list import a device that is not listed: from the online mbmap library or from modbus_local_gateway - or build one from a sources folder of your own, if you have one.{failed}",
+        "description": "Pick the device definition that matches your hardware and name the device. Your own YAML files in the `modbus_connect` folder of the Home Assistant configuration directory are listed too. The first entries of the list import a device that is not listed: from the online mbmap library or from modbus_local_gateway - or build one from a sources folder of your own, if you have one.{failed}",
         "data": {
           "filename": "Device definition",
           "name": "Device name"

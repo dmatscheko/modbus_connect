@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Gerätetyp",
-        "description": "Wähle die Gerätedefinition, die zu deiner Hardware passt, und benenne das Gerät. Eigene YAML-Dateien im Ordner `modbus_connect` des Home-Assistant-Konfigurationsverzeichnisses werden ebenfalls angezeigt. Die letzten Einträge der Liste importieren ein Gerät, das nicht aufgeführt ist: aus der Online-Bibliothek mbmap oder aus modbus_local_gateway – oder erzeugen eines aus einem eigenen sources-Ordner, falls vorhanden.{failed}",
+        "description": "Wähle die Gerätedefinition, die zu deiner Hardware passt, und benenne das Gerät. Eigene YAML-Dateien im Ordner `modbus_connect` des Home-Assistant-Konfigurationsverzeichnisses werden ebenfalls angezeigt. Die ersten Einträge der Liste importieren ein Gerät, das nicht aufgeführt ist: aus der Online-Bibliothek mbmap oder aus modbus_local_gateway – oder erzeugen eines aus einem eigenen sources-Ordner, falls vorhanden.{failed}",
         "data": {
           "filename": "Gerätedefinition",
           "name": "Gerätename"
