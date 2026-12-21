@@ -37,6 +37,7 @@ attribution; they never reach the file (schema.py rejects unknown entity keys).
 """
 from __future__ import annotations
 
+import copy
 import io
 import logging
 import re
@@ -442,7 +443,9 @@ def _deep_merge(dst: dict[str, Any], src: dict[str, Any]) -> dict[str, Any]:
         if isinstance(value, dict) and isinstance(dst.get(key), dict):
             _deep_merge(dst[key], value)
         else:
-            dst[key] = value
+            # A copy: a rule sets it on every entity it matches, and what a
+            # later rule changes in one of them must not change the others.
+            dst[key] = copy.deepcopy(value)
     return dst
 
 

@@ -468,6 +468,16 @@ def test_rules_do_not_see_disabled_entities():
     assert "#   cmd:" in aug.emit(ir)
 
 
+def test_a_value_set_on_several_entities_is_not_shared_between_them():
+    ir = _ir()
+    aug.apply(ir, {"ops": [
+        {"set": {"map": {0: "Off"}}, "where": {"table": "holding"}},
+        {"set": {"map": {1: "On"}}, "where": {"key": "solar_pump"}},
+    ]})
+    assert _by_key(ir)["cool_setpoint"]["map"] == {0: "Off"}
+    assert _by_key(ir)["solar_pump"]["map"] == {0: "Off", 1: "On"}
+
+
 @pytest.mark.parametrize(
     "op",
     [
