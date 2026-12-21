@@ -161,7 +161,10 @@ def _parse_coil_value(text: str) -> bool:
 
 
 def _parse_word(text: str) -> int:
-    value = _auto_int(text)
+    try:
+        value = _auto_int(text)
+    except ValueError:
+        raise SystemExit(f"not a register word: {text!r} (use a number, 0x.. for hex)") from None
     if not -0x8000 <= value <= 0xFFFF:
         raise SystemExit(f"register word out of range: {text} (use -32768..65535)")
     return value & 0xFFFF  # negatives are written two's-complement
@@ -270,6 +273,9 @@ def cmd_write(client: Client, args: argparse.Namespace) -> int:
 def cmd_scan(client: Client, args: argparse.Namespace) -> int:
     if args.end < args.start:
         raise SystemExit("--end must be >= --start")
+    limit = 2000 if args.table in BIT_TABLES else 125
+    if args.block > limit:
+        raise SystemExit(f"--block must be at most {limit} for {args.table} (one Modbus read)")
     print(
         f"scanning {args.table} {args.start}..{args.end} as device {client.device_id}, "
         f"blocks of {args.block}"
