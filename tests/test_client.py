@@ -1,5 +1,7 @@
 """Write function-code selection and fallback in the pymodbus wrapper."""
 
+import asyncio
+
 import pytest
 from pymodbus.pdu import ExceptionResponse
 
@@ -231,3 +233,35 @@ async def test_serial_checks_use_the_settings_that_were_entered(monkeypatch):
         assert is_open == [9600]
     finally:
         loaded.release("e1")
+
+
+async def test_a_write_that_waited_does_not_reopen_a_released_connection(socket_enabled):
+    connections = []
+
+    async def handle(reader, writer):
+        connections.append(writer)
+        await reader.read()
+        writer.close()
+
+    server = await asyncio.start_server(handle, "127.0.0.1", 0)
+    port = server.sockets[0].getsockname()[1]
+    client = ModbusBlockClient.acquire("127.0.0.1", port, "entry")
+    try:
+        await client.lock.acquire()
+
+        async def write():
+            async with client.lock:
+                connected = await client.ensure_connected()
+                with pytest.raises(WriteError):
+                    await client.write_registers(1, 0, [1])
+                return connected
+
+        waiting = asyncio.create_task(write())
+        await asyncio.sleep(0)
+        client.release("entry")  # the entry unloads while the write waits
+        client.lock.release()
+        assert await waiting is False
+        assert connections == []
+    finally:
+        client._client.close()
+        server.close()

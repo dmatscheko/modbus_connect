@@ -16,7 +16,7 @@ from typing import Any, ClassVar
 
 from pymodbus import FramerType
 from pymodbus.client import AsyncModbusSerialClient, AsyncModbusTcpClient
-from pymodbus.exceptions import ModbusException
+from pymodbus.exceptions import ConnectionException, ModbusException
 from pymodbus.pdu import ExceptionResponse
 
 from .models import BIT_TABLES, TABLE_COIL, TABLE_DISCRETE, TABLE_HOLDING, TABLE_INPUT, Span
@@ -301,6 +301,9 @@ class ModbusBlockClient:
     serial port — refcounted by config entry."""
 
     _instances: ClassVar[dict[str, ModbusBlockClient]] = {}
+    # Set for good when the last entry lets go: a request that was still waiting
+    # must not open the connection again, as nobody would close it.
+    _closed = False
 
     def __init__(
         self,
@@ -503,6 +506,7 @@ class ModbusBlockClient:
         self._settings.pop(entry_id, None)
         if not self._refs:
             self._instances.pop(self.key, None)
+            self._closed = True
             self._client.close()
         else:
             self._apply_settings()  # a released entry no longer pins the maxima
@@ -526,6 +530,8 @@ class ModbusBlockClient:
     # --- I/O ---------------------------------------------------------------------
 
     async def ensure_connected(self) -> bool:
+        if self._closed:
+            return False
         if self._client.connected:
             return True
         try:
@@ -540,6 +546,8 @@ class ModbusBlockClient:
         queued transaction — which is the point: picky RS-485 gateways need
         the bus quiet between any two frames, including retries of ours.
         """
+        if self._closed:  # pymodbus would connect on its own
+            raise ConnectionException("the connection was closed")
         if self._request_delay > 0:
             wait = self._last_io + self._request_delay - time.monotonic()
             if wait > 0:
@@ -557,6 +565,8 @@ class ModbusBlockClient:
             raise
         finally:
             self._last_io = time.monotonic()
+            if self._closed:  # released meanwhile: a retry may have reconnected
+                self._client.close()
 
     async def read_block(self, device_id: int, span: Span) -> list[int] | list[bool]:
         """Read one planned block; caller holds ``self.lock``."""
