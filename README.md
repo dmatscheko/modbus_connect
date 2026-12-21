@@ -152,6 +152,9 @@ it, open an
 [issue](https://github.com/dmatscheko/modbus_connect/issues/new/choose) and
 attach the diagnostics file (device page → ⋮ → *Download diagnostics*).
 
+A security problem is reported privately instead; see the
+[security policy](SECURITY.md).
+
 ## Removal
 
 Remove the integration entry in **Settings → Devices & services** (this

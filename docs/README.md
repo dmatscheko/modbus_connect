@@ -27,6 +27,7 @@ New here? The [main README](../README.md) covers installation and setup.
 | --- | --- |
 | [Contributing](../CONTRIBUTING.md) | How to submit a device file or a code change |
 | [Development](development.md) | Checks, code layout, tooling, releases |
+| [Security policy](../SECURITY.md) | How to report a vulnerability, and what counts as one |
 | [Converters and generators](../support/converter/README.md) | How the bundled device files are produced |
 | [Device documentation](../support/devicedocs/README.md) | The manufacturer documents and notes kept for each bundled device |
 | [Controller-style extensions](../support/controller_extensions.md) | A design note on control loops that do not fit a device file |
