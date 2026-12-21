@@ -245,25 +245,37 @@
       "additionalProperties": false
     },
     "holding": {
-      "type": "object",
+      "type": [
+        "object",
+        "null"
+      ],
       "additionalProperties": {
         "$ref": "#/definitions/word_entity"
       }
     },
     "input": {
-      "type": "object",
+      "type": [
+        "object",
+        "null"
+      ],
       "additionalProperties": {
         "$ref": "#/definitions/word_entity"
       }
     },
     "coil": {
-      "type": "object",
+      "type": [
+        "object",
+        "null"
+      ],
       "additionalProperties": {
         "$ref": "#/definitions/bit_entity"
       }
     },
     "discrete": {
-      "type": "object",
+      "type": [
+        "object",
+        "null"
+      ],
       "additionalProperties": {
         "$ref": "#/definitions/bit_entity"
       }
@@ -373,6 +385,30 @@
         "ha": {
           "$ref": "#/definitions/entity_ha"
         },
+        "reference": {
+          "anyOf": [
+            {
+              "type": [
+                "integer",
+                "number",
+                "string",
+                "boolean"
+              ]
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": [
+                  "integer",
+                  "number",
+                  "string",
+                  "boolean"
+                ]
+              },
+              "minItems": 1
+            }
+          ]
+        },
         "type": {
           "enum": [
             "bit",
@@ -441,30 +477,6 @@
             "type": "integer"
           },
           "minItems": 1
-        },
-        "reference": {
-          "anyOf": [
-            {
-              "type": [
-                "integer",
-                "number",
-                "string",
-                "boolean"
-              ]
-            },
-            {
-              "type": "array",
-              "items": {
-                "type": [
-                  "integer",
-                  "number",
-                  "string",
-                  "boolean"
-                ]
-              },
-              "minItems": 1
-            }
-          ]
         },
         "flags": {
           "type": "object",
@@ -581,6 +593,20 @@
         },
         "ha": {
           "$ref": "#/definitions/entity_ha"
+        },
+        "reference": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "boolean"
+              },
+              "minItems": 1
+            }
+          ]
         }
       },
       "additionalProperties": false

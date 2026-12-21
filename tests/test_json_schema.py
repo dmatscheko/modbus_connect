@@ -94,6 +94,10 @@ BAD_DOCS = {
         "device": {"manufacturer": "A", "model": "X"},
         "coil": {"t": {"address": 1, "multiplier": 2, "ha": {"platform": "switch"}}},
     },
+    "number_as_bit_reference": {
+        "device": {"manufacturer": "A", "model": "X"},
+        "coil": {"t": {"address": 1, "reference": 1, "ha": {"platform": "switch"}}},
+    },
     "field_of_other_platform": {
         "device": {"manufacturer": "A", "model": "X"},
         "holding": {"t": {"address": 1, "ha": {"platform": "sensor", "min": 1}}},
@@ -109,3 +113,14 @@ BAD_DOCS = {
 @pytest.mark.parametrize("doc", BAD_DOCS.values(), ids=BAD_DOCS.keys())
 def test_schema_rejects_mistakes(validator, doc):
     assert list(validator.iter_errors(doc)), "schema accepted a known-bad document"
+
+
+def test_schema_accepts_what_the_parser_and_the_import_allow(validator):
+    """A reference value on a bit table, and a section left without entities
+    (an import comments out the ones it cannot convert)."""
+    doc = {
+        "device": {"manufacturer": "A", "model": "X"},
+        "holding": None,
+        "coil": {"t": {"address": 1, "reference": True, "ha": {"platform": "switch"}}},
+    }
+    assert not list(validator.iter_errors(doc))

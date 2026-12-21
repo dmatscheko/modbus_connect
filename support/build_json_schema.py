@@ -283,6 +283,11 @@ def _entity(bit_table: bool) -> dict[str, Any]:
         "groups": GROUPS,
         "ha": {"$ref": "#/definitions/entity_ha"},
     }
+    # A bit holds true or false; a register an integer, a number or a text.
+    reference = BOOLEAN if bit_table else _REFERENCE_VALUE
+    props["reference"] = {
+        "anyOf": [reference, {"type": "array", "items": reference, "minItems": 1}]
+    }
     if not bit_table:
         props.update(
             {
@@ -295,12 +300,6 @@ def _entity(bit_table: bool) -> dict[str, Any]:
                 "offset": NUMBER,
                 "map": SIGNED_INT_KEYED_MAP,
                 "invalid_values": {"type": "array", "items": INTEGER, "minItems": 1},
-                "reference": {
-                    "anyOf": [
-                        _REFERENCE_VALUE,
-                        {"type": "array", "items": _REFERENCE_VALUE, "minItems": 1},
-                    ]
-                },
                 "flags": INT_KEYED_MAP,
                 "rectify_time": BOOLEAN,
             }
@@ -402,12 +401,14 @@ def _translations_block() -> dict[str, Any]:
 
 
 def build() -> dict[str, Any]:
+    # A section may be empty: an import leaves a table whose entities are all
+    # commented out as a bare "holding:".
     word_section = {
-        "type": "object",
+        "type": ["object", "null"],
         "additionalProperties": {"$ref": "#/definitions/word_entity"},
     }
     bit_section = {
-        "type": "object",
+        "type": ["object", "null"],
         "additionalProperties": {"$ref": "#/definitions/bit_entity"},
     }
     return {
