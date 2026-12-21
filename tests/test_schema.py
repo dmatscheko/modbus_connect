@@ -484,6 +484,30 @@ def test_entity_key_that_templates_could_not_see_is_refused(key):
 SENSOR = {"platform": "sensor"}
 
 
+def test_groups_of_an_internal_entity_make_no_group():
+    dev = parse_device(
+        doc(
+            raw={"address": 1, "internal": True, "groups": ["service"]},
+            shown={"address": 2, "ha": SENSOR},
+        ),
+        "t.yaml",
+    )
+    assert dev.group_names == ()  # no switch for a group without entities
+    assert dev.entities[0].groups == ()
+    # the tags are still checked
+    with pytest.raises(DeviceSchemaError, match="groups"):
+        parse_device(doc(raw={"address": 1, "internal": True, "groups": "x y"},
+                         shown={"address": 2, "ha": SENSOR}), "t.yaml")
+    # and a group only an internal entity has cannot be a default
+    with pytest.raises(DeviceSchemaError, match="default_groups"):
+        parse_device(
+            {"device": {**DEVICE["device"], "default_groups": ["service"]},
+             "holding": {"raw": {"address": 1, "internal": True, "groups": ["service"]},
+                         "shown": {"address": 2, "ha": SENSOR}}},
+            "t.yaml",
+        )
+
+
 def test_number_on_a_coil_is_refused():
     with pytest.raises(DeviceSchemaError, match="a number needs a register, not a coil"):
         parse_device(doc("coil", x={"address": 1, "ha": NUMBER}), "t.yaml")

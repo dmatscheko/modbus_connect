@@ -505,8 +505,10 @@ only — **no Home Assistant entity is created**. So it has no `ha:` block, and
 only the decoding keys apply: no `on_value`, `write_value`, `static_value`,
 `optimistic_default`, `write_multiple`, `confirm_delay` or
 `duplicate_as_sensor`. Internal entities can still be write targets of
-template actions (and may set `write_always` for that). If you want the entity
-to exist but stay out of sight, use `ha.enabled_by_default: false` instead.
+template actions (and may set `write_always` for that). `groups` on an internal
+entity has no effect: it is read whenever something shown needs it, and its
+tags do not make a group. If you want the entity to exist but stay out of
+sight, use `ha.enabled_by_default: false` instead.
 
 **`groups`** — Tag the entity (or `template:` entry) into named groups, e.g.
 `[basic]` or `[advanced]`. The entity is created — and its register polled —

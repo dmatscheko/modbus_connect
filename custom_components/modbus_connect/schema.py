@@ -884,7 +884,10 @@ def _parse_entity(ctx: _Ctx, key: str, raw: Any, table: str) -> EntityDef:
         never_resets=_bool(ctx, raw, "never_resets"),
         scan_interval=scan_interval,
         duplicate_as_sensor=duplicate_as_sensor,
-        groups=groups,
+        # An internal entity is no entity of Home Assistant: no group shows or
+        # hides it (it is read when something shown needs it), so its tags
+        # must not make a group, and a switch, of their own.
+        groups=() if raw.get("internal") is True else groups,
         ha=parsed_ha,
     )
     if defn.reference and not defn.polls:
