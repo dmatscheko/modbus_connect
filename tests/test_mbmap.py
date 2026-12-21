@@ -1191,3 +1191,20 @@ def test_the_saved_file_says_what_it_was_made_from():
     ) in text
     conversion.checksum = conversion.revision = None
     assert "    file: maps/example/em-100.mbmap.json\n  untested: true\n" in render(conversion)
+
+
+@pytest.mark.parametrize(("scale", "bit"), [(1, 12), (1, 11), (0.1, 10), (0.1, 12), (4, 2)])
+def test_every_value_of_a_write_only_bit_field_can_be_written(scale, bit):
+    conversion, _ = convert(
+        [
+            {"name": "Volt", "area": "input", "address": 0, "type": "uint16"},
+            {"name": "Field", "area": "holding", "address": 1, "type": "uint16", "access": "W",
+             "bit": bit, "bits": 4, "scale": scale},
+        ]
+    )
+    field = dict(conversion.data["_disabled"]["holding"]["field"])
+    field = {k: v for k, v in field.items() if not k.startswith("_")}
+    text = yaml.safe_dump({"device": {"manufacturer": "A", "model": "B"}, "holding": {"f": field}})
+    (defn,) = parse_device(yaml.safe_load(text), "f.yaml").entities
+    for raw in range(16):
+        assert codec.encode(defn, raw * scale) == [raw << bit]

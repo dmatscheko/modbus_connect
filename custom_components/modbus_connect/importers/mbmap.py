@@ -862,7 +862,10 @@ class _Converter:
                 entity.pop(key, None)
             return _Blind(self._whole_register_switch(entity, shift), shift, 1)
         low, high, _declared = self._limits(reg, type_name, width, scale, offset)
-        entity["multiplier"] = _tidy(scale / (1 << shift))
+        # Not rounded like other numbers: each value must come out whole again,
+        # and dividing by a power of two adds no noise.
+        multiplier = scale / (1 << shift)
+        entity["multiplier"] = int(multiplier) if multiplier.is_integer() else multiplier
         entity[COMMENTS] = {"multiplier": f"what is written is {where}"}
         entity["static_value"] = min(max(0, low), high)
         ha: dict[str, Any] = {
