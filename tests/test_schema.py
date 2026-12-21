@@ -422,7 +422,7 @@ def test_float_with_map_allowed():
 
 
 def test_flags_bit_out_of_range():
-    with pytest.raises(DeviceSchemaError, match="0-indexed"):
+    with pytest.raises(DeviceSchemaError, match="the value has the bits 0 to 15"):
         parse_device(doc(x={"address": 1, "flags": {16: "A"}, "ha": {"platform": "sensor"}}), "t.yaml")
 
 
@@ -2834,3 +2834,26 @@ def test_ha_values_may_be_empty_or_of_a_field_not_listed():
     assert dev.entities[0].ha["icon"] is None
 
 
+@pytest.mark.parametrize(
+    ("entity", "match"),
+    [
+        ({"type": "uint8", "mask": 0x100}, "mask 0x100 reaches beyond the 8 bit"),
+        ({"type": "bit", "mask": 2}, "beyond the 1 bit"),
+        ({"type": "int8", "flags": {8: "a"}}, "bits 0 to 7"),
+        ({"type": "bit", "flags": {1: "a"}}, "bits 0 to 0"),
+        ({"type": "uint32", "flags": {32: "a"}}, "bits 0 to 31"),
+    ],
+)
+def test_bits_beyond_the_type_are_refused(entity, match):
+    with pytest.raises(DeviceSchemaError, match=match):
+        parse_device(doc(x={"address": 1, **entity, "ha": {"platform": "sensor"}}), "t.yaml")
+
+
+def test_bits_up_to_the_end_of_the_type_are_fine():
+    parse_device(
+        doc(
+            a={"address": 1, "type": "uint8", "mask": 0x80, "ha": {"platform": "sensor"}},
+            b={"address": 2, "type": "uint32", "flags": {31: "x"}, "ha": {"platform": "sensor"}},
+        ),
+        "t.yaml",
+    )

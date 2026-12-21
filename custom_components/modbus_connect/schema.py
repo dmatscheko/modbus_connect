@@ -1035,11 +1035,19 @@ def _parse_conversions(
     int | None, float | None, float | None, dict[int, str] | None, dict[int, str] | None
 ]:
     """mask / multiplier / offset / map / flags, plus their combination rules."""
+    # A mask or a flag beyond the type's bits would never see one of them set.
+    # (A sum_scale value is put together from several registers.)
+    bits = TYPE_BITS.get(typ, 16 * count) if sum_scale is None else 16 * count
     mask = raw.get("mask")
     if mask is not None:
         if typ in FLOAT_TYPES or typ == TYPE_STRING:
             raise ctx.fail("'mask' requires an integer type")
-        mask = _int_in_range(ctx, "mask", mask, 1, (1 << (16 * count)) - 1)
+        mask = _int_in_range(ctx, "mask", mask, 1, (1 << 16 * count) - 1)
+        if mask >> bits:
+            raise ctx.fail(
+                f"mask {mask:#x} reaches beyond the {bits} bit(s) of type {typ} "
+                "(to pick bits of the whole register use a type as wide as it)"
+            )
 
     multiplier = raw.get("multiplier")
     if multiplier is not None:
@@ -1054,7 +1062,7 @@ def _parse_conversions(
     value_map = _parse_int_str_map(
         ctx, "map", raw.get("map"), signed=typ in SIGNED_TYPES and mask is None
     )
-    flags = _parse_int_str_map(ctx, "flags", raw.get("flags"), max_key=16 * count - 1)
+    flags = _parse_int_str_map(ctx, "flags", raw.get("flags"), max_key=bits - 1)
 
     numeric_conversions = [
         conv for conv in (mask, multiplier, offset, value_map, flags, sum_scale)
@@ -1240,7 +1248,9 @@ def _parse_int_str_map(
         if k < 0 and not signed:
             raise ctx.fail(f"'{name}' keys must be non-negative integers, got {k!r}")
         if max_key is not None and k > max_key:
-            raise ctx.fail(f"'{name}' key {k} out of range (bit numbers are 0-indexed)")
+            raise ctx.fail(
+                f"'{name}' key {k} out of range: the value has the bits 0 to {max_key}"
+            )
         out[k] = ctx.localize(str(v))
     return out
 

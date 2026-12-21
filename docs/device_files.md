@@ -342,10 +342,12 @@ signed type. Not combinable with
 `multiplier`/`offset` or `flags`.
 
 **`flags`** — `{bit number (0-indexed): name}` — the sensor shows the set
-flags as a comma-separated list. `sensor` only, read-only.
+flags as a comma-separated list. `sensor` only, read-only. A bit number beyond
+the entity's `type` is refused (a `uint8` has the bits 0 to 7).
 
 **`mask`** — Extract bits: `value = (raw & mask) >> trailing_zeros(mask)` —
-integer types only. A writable masked entity also needs `read_modify_write`.
+integer types only, and no wider than the `type`. A writable masked entity also
+needs `read_modify_write`.
 
 **`sum_scale`** — List of per-element weights:
 `value = Σ element[i] · scale[i]`, where each element has the entity's `type`
