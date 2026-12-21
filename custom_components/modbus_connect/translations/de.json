@@ -171,6 +171,7 @@
     },
     "abort": {
       "already_configured": "Ein Gerät mit dieser Verbindung und dieser Modbus-Geräte-ID ist bereits konfiguriert.",
+      "already_in_progress": "Dasselbe Gerät wird bereits in einem anderen Dialog eingerichtet. Schließe diesen zuerst ab oder brich ihn ab.",
       "no_device_files": "Es wurden keine gültigen Gerätedefinitionen gefunden.",
       "reconfigure_successful": "Die Neukonfiguration war erfolgreich."
     }

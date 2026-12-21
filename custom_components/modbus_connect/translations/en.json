@@ -171,6 +171,7 @@
     },
     "abort": {
       "already_configured": "A device with this connection and Modbus device ID is already configured.",
+      "already_in_progress": "The same device is already being set up in another dialog. Finish or close that one first.",
       "no_device_files": "No valid device definition files were found.",
       "reconfigure_successful": "Reconfiguration was successful."
     }
