@@ -226,6 +226,27 @@ def _key_pattern(keys: set[str]) -> re.Pattern[str]:
     )
 
 
+def _sources_first(linked: list[EntityDef], named: dict[str, set[str]]) -> list[EntityDef]:
+    """read_register entities in the order to render them: each after the ones
+    its own template names (a circle keeps the order of the file)."""
+    by_key = {e.key: e for e in linked}
+    ordered: dict[str, EntityDef] = {}
+    visited: set[str] = set()
+
+    def visit(defn: EntityDef) -> None:
+        if defn.key in visited:
+            return
+        visited.add(defn.key)
+        for key in by_key:
+            if key in named[defn.key]:
+                visit(by_key[key])
+        ordered[defn.key] = defn
+
+    for defn in linked:
+        visit(defn)
+    return list(ordered.values())
+
+
 def referenced_read_keys(
     device: DeviceDef,
     visible_entities: list[EntityDef],
@@ -363,9 +384,11 @@ class ModbusConnectCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if self._linked:
             polled = {e.key for e in self._readers}
             pattern = _key_pattern({e.key for e in device.entities})
+            named: dict[str, set[str]] = {}
             for e in self._linked:
-                refs = set(pattern.findall(e.read_register or ""))
+                refs = named[e.key] = set(pattern.findall(e.read_register or ""))
                 self._link_sources[e.key] = (frozenset(refs & polled), refs <= polled)
+            self._linked = _sources_first(self._linked, named)
         # Compiled Jinja per source string (see render): every template the
         # device file holds compiles once, whichever entity renders it.
         self._templates: dict[str, Template] = {}

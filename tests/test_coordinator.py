@@ -2164,3 +2164,18 @@ async def test_a_value_written_and_reset_within_one_refresh_reaches_the_entities
     await coordinator.async_refresh()
     assert seen == [1, 0]
     unsubscribe()
+
+
+async def test_a_read_register_entity_may_name_one_that_comes_later(hass, monkeypatch):
+    ft = FakeTime()
+    client = FakeClient({0: 1})
+    first = EntityDef(key="first", platform="number", address=8, read_register="{{ second }}")
+    second = EntityDef(key="second", platform="number", address=9, read_register="{{ x }}")
+    device = make_device(first, second, sensor("x", 0))
+    coordinator = await make_coordinator(hass, device, client, monkeypatch, ft)
+    await coordinator.async_refresh()
+    assert (coordinator.data["first"], coordinator.data["second"]) == (1, 1)
+    client.values[("holding", 0)] = 2
+    ft.now += 30
+    await coordinator.async_refresh()
+    assert (coordinator.data["first"], coordinator.data["second"]) == (2, 2)
