@@ -6,9 +6,9 @@
 # The generator (augment.py: resolve_translations) collects the human-facing strings
 # each device actually uses (model, group labels, map/flag values), looks each up here,
 # and emits a per-device `{source: {lang: text}}` catalog containing only those. A
-# device's own support/converter/<device>/augment.yaml `translations:` list OVERRIDES a
+# device's own sources/<slug>/augment.yaml (or device.yaml) `translations:` OVERRIDES a
 # unit here (per language) for that device; device models live there too, being
-# device-specific. The generator warns about used strings still untranslated.
+# device-specific. The import scripts list used strings still untranslated (--verbose).
 #
 # Keep every value UNIQUE across units: because lookup matches on any value, a text that
 # means two different things (e.g. English "Cooling" = the mode "Kühlen" AND the group

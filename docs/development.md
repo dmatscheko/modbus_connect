@@ -64,7 +64,7 @@ Everything lives in `custom_components/modbus_connect/`:
 | `entity.py` + platform modules | Thin entity classes, including the template-driven `climate.py`, `fan.py`, `cover.py`, `light.py` |
 | `config_flow.py` | Setup, reconfigure and options dialogs |
 | `importers/` | Builds device files from other sources: `mbmap.py` and `modbus_local_gateway.py` convert (pure), `augment.py` applies the rules of a sources folder and writes the file, `library.py` downloads and saves for the setup dialog |
-| `diagnostics.py`, `issues.py` | The diagnostics download and repair issues |
+| `diagnostics.py`, `issues.py`, `repairs.py` | The diagnostics download and repair issues |
 | `device_configs/` | The bundled device files — **generated**, see below |
 | `device_configs/sources/` | What they are generated from: one folder per device with its `device.yaml` or `augment.yaml`, and the shared `translations.yaml` |
 

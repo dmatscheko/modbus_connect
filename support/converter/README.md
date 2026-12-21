@@ -108,7 +108,7 @@ selector (clauses AND together):
 / `not_tag` / `tag_prefix` / `tag_matches`, `raw_name_matches`, `table`,
 `platform`, `missing_group`. A rule that matches nothing is reported and does
 not stop the run. Tags are facts an importer attaches to each entity
-(`source:mlg`, `table:holding`, `rw:read`, `raw-name:…`, `platform:sensor`);
+(`source:mlg`, `table:holding`, `rw:ro` or `rw:rw`, `raw-name:…`, `platform:sensor`);
 they are never written to the file. `tests/test_augment.py` has worked
 examples.
 
@@ -132,11 +132,11 @@ alike. Two layers:
 
 At emit time the library collects the strings each device actually uses and
 writes **only those** into the file's `translations:` block, keyed by the source
-string. It warns on stderr about used strings with no translation (the to-do
-list), about any template that compares a *translated* label as a literal, and
-about a value that maps to two different units (ambiguous — keep every value
-unique: the mode is `Cool`, the group label `Cooling`). Templates must compare
-the stable map key via `key('entity') == N`, never the label; see the climate
+string. It warns on stderr about any template that compares a *translated* label
+as a literal, and about a value that maps to two different units (ambiguous —
+keep every value unique: the mode is `Cool`, the group label `Cooling`). Used
+strings with no translation are listed with `--verbose` (the scripts of the
+imports have it). Templates must compare the stable map key via `key('entity') == N`, never the label; see the climate
 templates in the Dimplex and Pichler `device.yaml` files.
 
 ## Regenerate

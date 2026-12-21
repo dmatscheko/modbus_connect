@@ -168,7 +168,7 @@ header of the saved file name it.
 The integration brings such folders for its bundled files, in
 `custom_components/modbus_connect/device_configs/sources/`. Importing
 `SDM630.yaml` from modbus_local_gateway therefore gives you the bundled
-`eastron-sdm630.yaml` again, from the current upstream file. **Your folders
+`eastron-sdm630.yaml` again, made anew from the upstream file. **Your folders
 come first:**
 
 - A folder in `<ha_config>/modbus_connect/sources/` replaces the bundled folder
@@ -290,8 +290,8 @@ them.
   `read_modify_write`, which is how that project writes it: the register is
   read, the field replaced and the result written back. A writable bit field
   over several registers is left out and named in the notes.
-- A writable entity without a control, an unknown platform and the like are
-  left out and named in the notes.
+- A writable entity without a control becomes a read-only `sensor`. An unknown
+  control and the like are left out and named in the notes.
 
 ## The command line
 

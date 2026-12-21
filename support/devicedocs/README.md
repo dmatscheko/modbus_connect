@@ -10,7 +10,7 @@ a local copy of the **manufacturer's register document**, and hand-written
 | PDF / XLSX / HTML | A local copy of the manufacturer's register document, so the reference stays checkable when the vendor's link dies |
 | `caveats.md` | Hand-written notes on device quirks, firmware differences and known gaps |
 
-Not every device has a folder: for some, no document could be found or kept.
+Not every folder has both: for some devices, no document could be found or kept.
 
 ## Where the rest is
 
