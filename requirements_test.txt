@@ -1,6 +1,6 @@
 pytest-homeassistant[bluetooth]
 pytest-cov
-pymodbus>=3.16.2
+pymodbus>=3.16.3
 pyyaml
 jsonschema
 ruff
